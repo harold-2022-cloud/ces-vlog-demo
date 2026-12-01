@@ -13,6 +13,7 @@ ces-vlog-demo/
 ├── docs/architecture.html
 ├── docs/integration-guide.html
 ├── docs/data-model.html
+├── docs/cv75-porting-guide.html
 └── README.md
 ```
 
@@ -69,6 +70,8 @@ RTC join/subscribe。正式產品仍應使用可信任 HTTPS。
   RTC/RTM 實際程式、CV75 音視頻採集、Web REST 呼叫、N1 storage 與四張時序圖。
 - [docs/data-model.html](docs/data-model.html)：Visitor SQLite/objects 資料結構、API
   payload、submit/capture/delete 時序、驗證案例與未實作 producer 的移植計畫。
+- [docs/cv75-porting-guide.html](docs/cv75-porting-guide.html)：CV75 REST endpoints、
+  camera/TPU/H.264/PCM 與 RTSA RTC/RTM 的逐檔移植位置及驗收案例。
 
 兩份文檔都是單一自包含 HTML，離線可讀。整合手冊只保留在 repository，
 不由 N1 Web UI 的部署腳本發布。

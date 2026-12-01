@@ -8,6 +8,13 @@
 - JSONL 狀態/統計日誌與 PCM evidence；
 - Agora Server Gateway fallback（獨立 binary，不與 RTSA-Lite 混載）。
 
+CV75 移植入口位於 `platform/cv75/`：
+
+- `openapi.yaml`：N1 → CV75 capture／health／label REST contract；
+- `include/ces_vlog/cv75_integration.h`：CV75 BSP 與 N1 client interface；
+- `src/cv75_integration.cpp`：camera/audio → RTC、ConvoAI → speaker、capture queue、RTM state；
+- `test.sh`：不依賴 BSP 或 RTSA library 的 integration contract test。
+
 ## Build and validate
 
 ```bash
@@ -16,6 +23,7 @@ scripts/prepare_fixtures.sh
 scripts/build.sh
 scripts/validate.sh
 scripts/validate_rtm_two_peer.sh
+platform/cv75/test.sh
 ```
 
 預設 fixture 直接來自 RTSA-Lite SDK：
@@ -52,3 +60,5 @@ scripts/stop_live_demo.sh
 JSONL 不保存 token、App Certificate、訪客資料或 RTM payload。
 
 更多細節：`docs/IMPLEMENTATION_PLAN.zh-TW.md`、`docs/VALIDATION.zh-TW.md`。
+CV75 詳細移植界面：`platform/cv75/README.md` 與 repository
+`docs/cv75-porting-guide.html`。

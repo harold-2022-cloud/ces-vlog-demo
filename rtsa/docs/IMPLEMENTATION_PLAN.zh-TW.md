@@ -43,19 +43,26 @@ RTM 與 RTC 共用同一個 RTSA SDK lifecycle，但各自維護狀態：
 - `/start`：建立本次專用 ConvoAI worker；
 - `/stop`：只清理由本次腳本成功建立的 worker。
 
-token 不寫入設定檔、console 或 JSONL。正式產品仍應把 token renewal 接到
-`on_token_privilege_will_expire`；本次短時間 demo 已有 callback 與日誌，但不會
-在 callback 中同步呼叫 REST。
+token 不寫入設定檔、console 或 JSONL。`on_token_privilege_will_expire`
+已只通知獨立 renewal worker；worker 透過 `N1VisitorClient` 取得短效 token，
+再呼叫 RTSA 1.10.1 `agora_rtc_renew_token()`。SDK callback 中不同步呼叫 REST。
 
-## 5. 下一階段：實體採集 adapter
+## 5. CV75 實體採集 adapter
 
 檔案 transport 已走通，下一階段只替換 source，不改 RTC/RTM：
 
 - CV75 主路徑：使用 CV75 開機持續 H.264 RTC 推流與標籤；Web 端直接拉流。
 - N1 備案：V4L2 取得 H.264 access unit，ALSA 取得 PCM。
 - PCM 在 source 邊界正規化為 S16LE / 16 kHz / mono / 20 ms。
-- 將 RTSA `on_target_bitrate_changed` 接到實體 encoder bitrate 控制。
-- 將 `on_key_frame_gen_req` 接到 CV75/N1 encoder 的立即 IDR 請求。
+- `platform/cv75/` 已定義 `Cv75Platform`、`N1VisitorClient`、capture worker 與
+  OpenAPI；CV75 團隊只實作 BSP/HTTP thin adapters。
+- RTSA `on_target_bitrate_changed` 已透過 `MediaTransportObserver` 導到實體 encoder
+  control queue。
+- `on_key_frame_gen_req` 已導到 force-IDR queue；CV75 encoder adapter 必須保證下一個
+  IDR AU 帶 SPS/PPS。
+- Camera H.264 與 mic PCM callback 已複製進 bounded queue，由獨立 sender
+  threads 呼叫 RTSA；不阻塞 BSP encoder/audio callback。
+- `on_audio_data` 已導到 speaker PCM queue；token expiry 與 RTM receive 也已有 observer。
 - 驗證 capture-to-send latency、timestamp 單調、丟 frame、AEC/AGC 與斷線恢復。
 
 ## 6. 與訪客/Vlog 的銜接
@@ -64,5 +71,6 @@ token 不寫入設定檔、console 或 JSONL。正式產品仍應把 token renew
 session id 後，CV75 標籤、RTC channel、RTM 訊息與 Vlog event 都帶同一個
 session id。離場頁依 session id 顯示資料並提供刪除。
 
-目前 simulator 只驗證 transport，不讀寫正式訪客資料。RTM callback 也刻意不將
-payload 落工程日誌。
+N1 Visitor backend 與 CV75 multipart upload endpoint 已實作。CV75 capture command、
+clean JPEG、annotated H.264、RTM state 的移植位置見 `platform/cv75/README.md`。
+RTM callback 仍刻意不將 payload 落工程日誌。

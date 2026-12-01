@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CES Vlog · CV75 REST / RTC / RTM Porting Guide</title>
+  <style>
+    :root{--bg:#090d12;--panel:#111821;--panel2:#17212e;--line:#2a3a4d;--text:#edf4ff;--muted:#9eacbd;--cyan:#4ed8e8;--blue:#68aaff;--green:#54d89a;--amber:#ffc767;--red:#ff7c86;--code:#070a0e}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(circle at 80% 0,#173147 0,transparent 32%),var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}a{color:var(--cyan)}code,pre{font-family:"SFMono-Regular",Consolas,monospace}code{color:#bfeaff}.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1500px;margin:auto}.side{position:sticky;top:0;height:100vh;padding:28px 20px;border-right:1px solid var(--line);background:rgba(7,10,14,.9)}.side strong{font-size:18px}.side small{display:block;color:var(--muted);letter-spacing:.09em}.side nav{display:grid;gap:3px;margin-top:25px}.side a{padding:7px 10px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:13px}.side a:hover{color:var(--text);background:var(--panel2)}main{min-width:0;padding:48px clamp(24px,5vw,76px) 90px}.hero{padding-bottom:32px;border-bottom:1px solid var(--line)}.eyebrow{color:var(--cyan);font-size:12px;font-weight:800;letter-spacing:.15em}.hero h1{max-width:1000px;margin:10px 0;font-size:clamp(34px,5vw,64px);line-height:1.02;letter-spacing:-.045em}.lead{max-width:980px;color:var(--muted);font-size:18px}.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.badge,.state{padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800}.done{color:var(--green);background:#123326}.port{color:var(--amber);background:#382b11}.no{color:var(--red);background:#39171b}section{padding-top:58px}h2{margin:0 0 8px;font-size:30px;letter-spacing:-.025em}h3{margin:0 0 8px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}.card,.note,.diagram{padding:18px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,var(--panel),#0e141c)}.card p,.note{color:var(--muted)}.truth{border-left:3px solid var(--green)}.warning{border-left:3px solid var(--amber)}.table{overflow:auto;margin-top:18px;border:1px solid var(--line);border-radius:13px}table{width:100%;min-width:850px;border-collapse:collapse;background:var(--panel)}th,td{padding:11px 13px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:var(--panel2);font-size:12px}td{color:var(--muted)}td strong{color:var(--text)}tr:last-child td{border-bottom:0}pre{overflow:auto;padding:17px;border:1px solid #223044;border-radius:11px;background:var(--code);color:#ccdaea;font-size:12px;line-height:1.58}.diagram{overflow:auto;margin-top:18px}.diagram svg{display:block;min-width:950px;width:100%;height:auto}.actor{fill:#172230;stroke:#425873;stroke-width:1.5}.actor.cv{fill:#2e2513;stroke:#9c7a35}.actor.n1{fill:#102b25;stroke:#3c9273}.actor.cloud{fill:#1b2037;stroke:#6965b7}.name{fill:#edf4ff;font-size:14px;font-weight:700}.life{stroke:#39485b;stroke-dasharray:6 6}.msg{stroke-width:2;marker-end:url(#arrow)}.blue{stroke:#68aaff}.green{stroke:#54d89a}.amber{stroke:#ffc767}.violet{stroke:#a892ff}.label{fill:#aebccd;font-size:11px}.phase{fill:#4ed8e8;font-size:11px;font-weight:800;letter-spacing:.08em}.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:16px}.flow div{position:relative;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted)}.flow div:not(:last-child):after{content:"→";position:absolute;right:-12px;top:36%;z-index:2;color:var(--cyan)}.flow b{display:block;color:var(--text)}.footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}@media(max-width:980px){.layout{display:block}.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}.side nav{grid-template-columns:repeat(2,1fr)}main{padding-top:30px}.grid{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow div:not(:last-child):after{content:"↓";right:50%;top:auto;bottom:-18px}}
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside class="side"><strong>CV75 Porting Guide</strong><small>REST · RTC · RTM · TPU</small><nav>
+    <a href="#truth">1. 現況與目標</a><a href="#boundary">2. 移植邊界</a>
+    <a href="#rest">3. HTTP REST API</a><a href="#video">4. TPU / H.264</a>
+    <a href="#rtc">5. RTC integration</a><a href="#rtm">6. RTM contract</a>
+    <a href="#sequence">7. 完整時序</a><a href="#code">8. 程式位置</a>
+    <a href="#acceptance">9. 驗收</a>
+  </nav></aside>
+  <main>
+    <header class="hero"><div class="eyebrow">CV75 IMPLEMENTATION CONTRACT</div><h1>CV75 要移植的 REST API 與 RTSA RTC／RTM 集成代碼</h1><p class="lead">Browser 只登記與拉 RTC；N1 保存所有 Visitor/Vlog 資料並呼叫 CV75 REST；CV75 以 clean frame 拍照，以 TPU/overlay 後的 H.264 發 RTC。這份文件逐檔標示哪些已完成、哪些必須由 CV75 BSP 補上。</p><div class="badges"><span class="badge done">N1 REST/Storage 已完成</span><span class="badge done">RTSA transport observer 已完成</span><span class="badge done">CV75 orchestration 已完成</span><span class="badge port">CV75 BSP/HTTP adapter 待移植</span></div></header>
+
+    <section id="truth"><h2>1. 現況與最終鏈路</h2><div class="grid"><article class="card"><h3>現在已可執行</h3><p>N1 submit、SQLite、JPEG、multipart upload、artifact、delete；RTSA file H.264/PCM、ConvoAI PCM、RTM；Web RTC subscriber。</p></article><article class="card"><h3>這次新增</h3><p>CV75 OpenAPI、platform interfaces、capture worker、media callbacks、speaker/encoder observer、RTM state 與可執行 C++ contract test。</p></article><article class="card"><h3>硬體尚未完成</h3><p>Ambarella camera/TPU/OSD/H.264/mic/speaker API 與 CV75 HTTP server/client 的 thin adapter。</p></article></div><div class="note truth"><strong>關鍵判斷：</strong>Web 的 face box 不能作為產品結果。Web remote track 必須直接顯示 CV75 在 encode 前 burn-in 的人臉框與 display name。</div></section>
+
+    <section id="boundary"><h2>2. 逐檔移植邊界</h2><div class="table"><table><thead><tr><th>元件</th><th>程式</th><th>狀態</th><th>責任</th></tr></thead><tbody>
+      <tr><td>RTSA RTC/RTM</td><td><a href="../rtsa/src/rtsa_lite_transport.cpp">rtsa_lite_transport.cpp</a></td><td><span class="state done">複用</span></td><td>init/join、H.264/PCM send、ConvoAI receive、RTM lifecycle。</td></tr>
+      <tr><td>Callback contract</td><td><a href="../rtsa/include/simulator/transport.h">transport.h</a></td><td><span class="state done">完成</span></td><td>speaker、bitrate、IDR、token expiry、RTM observer。</td></tr>
+      <tr><td>CV75 orchestration</td><td><a href="../rtsa/platform/cv75/src/cv75_integration.cpp">cv75_integration.cpp</a></td><td><span class="state done">完成</span></td><td>media forwarding、bounded capture queue、N1 upload、RTM state。</td></tr>
+      <tr><td>CV75 interface</td><td><a href="../rtsa/platform/cv75/include/ces_vlog/cv75_integration.h">cv75_integration.h</a></td><td><span class="state done">Contract</span></td><td>CV75 BSP 與 N1 HTTP client pure virtual interface。</td></tr>
+      <tr><td>Device REST</td><td><a href="../rtsa/platform/cv75/openapi.yaml">openapi.yaml</a></td><td><span class="state done">Contract</span></td><td>health、capture、job、label endpoints。</td></tr>
+      <tr><td>Ambarella BSP</td><td><code>Cv75Platform</code> implementation</td><td><span class="state port">CV75 移植</span></td><td>camera、TPU、OSD、encoder、mic、speaker、AEC。</td></tr>
+      <tr><td>HTTP adapters</td><td>CV75 server + <code>N1VisitorClient</code></td><td><span class="state port">CV75 移植</span></td><td>OpenAPI decode/auth、N1 multipart upload、retry。</td></tr>
+    </tbody></table></div></section>
+
+    <section id="rest"><h2>3. CV75 必須提供的 HTTP REST API</h2><pre>GET    /device/v1/health
+POST   /device/v1/registrations/capture
+GET    /device/v1/captures/{request_id}
+PUT    /device/v1/labels/{registration_id}
+DELETE /device/v1/labels/{registration_id}</pre><div class="grid"><article class="card"><h3>Capture request</h3><pre>POST /device/v1/registrations/capture
+Authorization: Bearer &lt;control-secret&gt;
+Idempotency-Key: req_01...
+
+{
+ "schema_version":1,
+ "request_id":"req_01...",
+ "registration_id":"reg_01...",
+ "label":{"display_name":"Alex"},
+ "captures":[
+  {"capture_id":"cap_01...","capture_kind":"full_body"},
+  {"capture_id":"cap_02...","capture_kind":"portrait"}
+ ],
+ "upload":{"url":"https://n1.local/api/v1/visitors"}
+}</pre></article><article class="card"><h3>立即回覆</h3><pre>HTTP/1.1 202 Accepted
+{"request_id":"req_01...","state":"queued"}</pre><p>HTTP thread 只能 validate + enqueue。JPEG、TPU、upload 不可在 request thread 執行。</p></article><article class="card"><h3>錯誤映射</h3><p><code>400</code> schema/ID；<code>401</code> control secret；<code>409</code> idempotency conflict；<code>429</code> queue full；<code>503</code> camera/TPU/encoder unavailable。</p></article></div><div class="note warning"><strong>資料限制：</strong>CV75 只收到 registration ID、capture IDs、display name。email、deletion token、App Certificate、embedding 不得送到 CV75。</div></section>
+
+    <section id="video"><h2>4. Camera、TPU、照片與 annotated H.264</h2><div class="flow"><div><b>Camera clean YUV</b>同一 sensor source</div><div><b>TPU recognition</b>registration label lookup</div><div><b>OSD overlay</b>face box + display name</div><div><b>H.264 encoder</b>complete Annex-B AU</div><div><b>RTSA RTC</b>Web 直接看到 label</div></div><div class="note"><strong>照片分支：</strong>full-body/portrait 從 clean YUV snapshot selector 進 JPEG encoder，再上傳 N1；不要從 HTML canvas 或 annotated H.264 截圖。這可避免 overlay 污染 embedding。</div><div class="table"><table><thead><tr><th>H.264 contract</th><th>要求</th></tr></thead><tbody><tr><td>Frame boundary</td><td>每 callback 一個完整 access unit。</td></tr><tr><td>Format</td><td>Annex-B start code；Web 相容 H.264 profile/level。</td></tr><tr><td>IDR</td><td><code>key_frame=true</code>；同一 AU 含 SPS/PPS/IDR。</td></tr><tr><td>Timestamp</td><td>Monotonic milliseconds；不可用 wall clock 回跳。</td></tr><tr><td>Congestion</td><td>丟最舊 delta；保留 IDR/SPS/PPS；必要時 force-IDR。</td></tr></tbody></table></div></section>
+
+    <section id="rtc"><h2>5. RTC 集成代碼</h2><pre>auto transport = simulator::create_media_transport(transport_config, logger);
+Cv75BspPlatform platform;       // implements Cv75Platform
+N1HttpVisitorClient n1_client;  // implements N1VisitorClient
+
+ces_vlog::cv75::Cv75Integration app(platform, n1_client, *transport);
+if (!app.start()) return 1;
+
+// HTTP routes call request_capture(), capture_status(), apply_label(),
+// health(), and clear_label().
+http_server.run();
+app.stop();</pre><div class="table"><table><thead><tr><th>方向</th><th>現有接點</th><th>CV75 adapter</th></tr></thead><tbody><tr><td>Video uplink</td><td><code>send_h264()</code></td><td>annotated complete AU callback。</td></tr><tr><td>Audio uplink</td><td><code>send_pcm16()</code></td><td>S16LE/16k/mono/20 ms，固定 640 bytes。</td></tr><tr><td>ConvoAI downlink</td><td><code>on_convoai_pcm()</code></td><td>copy 到 speaker bounded queue，餵 AEC reference。</td></tr><tr><td>BWE</td><td><code>on_target_bitrate()</code></td><td>post encoder control thread，限幅後 set bitrate。</td></tr><tr><td>IDR request</td><td><code>on_key_frame_requested()</code></td><td>post force-IDR，下一 AU 附 SPS/PPS。</td></tr><tr><td>Token expiry</td><td><code>on_token_will_expire()</code></td><td>renewal worker POST N1 <code>/api/token/generate</code>，再呼叫 <code>agora_rtc_renew_token(connection_id, token)</code>；callback 內不做 HTTPS。</td></tr></tbody></table></div></section>
+
+    <section id="rtm"><h2>6. RTM 集成與資料限制</h2><p class="lead">RTC 傳即時影音；HTTP 傳 capture/label control 與 JPEG；RTM 只傳低頻狀態。RTM 不是照片或 PII transport。</p><pre>{"schema_version":1,"type":"device.ready","device_type":"cv75","rtc_state":"joined"}
+{"schema_version":1,"type":"capture.state","request_id":"req_...","registration_id":"reg_...","state":"capturing"}
+{"schema_version":1,"type":"capture.state","request_id":"req_...","registration_id":"reg_...","visitor_id":"vis_...","state":"stored"}
+{"schema_version":1,"type":"label.state","registration_id":"reg_...","state":"active"}
+{"schema_version":1,"type":"rtc.token","state":"renewed"}</pre><div class="note warning"><strong>禁止 RTM payload：</strong>display name、email、JPEG、embedding、完整 transcript、RTC/RTM token。Transport JSONL 仍只記 sender/channel/bytes/type，不保存 payload。</div></section>
+
+    <section id="sequence"><h2>7. 完整時序</h2><div class="diagram"><svg viewBox="0 0 1150 780" role="img" aria-labelledby="seq-title seq-desc"><title id="seq-title">N1 CV75 REST RTC RTM integration sequence</title><desc id="seq-desc">N1 sends a capture command to CV75. CV75 applies a label, captures clean JPEG files, uploads them to N1, publishes capture state over RTM, and continuously sends annotated H.264 over RTC to the browser.</desc><defs><marker id="arrow" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 Z" fill="context-stroke"/></marker></defs>
+      <rect class="actor n1" x="25" y="25" width="190" height="48" rx="9"/><text class="name" x="120" y="55" text-anchor="middle">N1 Visitor :8082</text><rect class="actor cv" x="265" y="25" width="190" height="48" rx="9"/><text class="name" x="360" y="55" text-anchor="middle">CV75 Device API</text><rect class="actor cv" x="505" y="25" width="190" height="48" rx="9"/><text class="name" x="600" y="55" text-anchor="middle">TPU / Encoder</text><rect class="actor cloud" x="745" y="25" width="190" height="48" rx="9"/><text class="name" x="840" y="55" text-anchor="middle">Agora RTC / RTM</text><rect class="actor" x="985" y="25" width="140" height="48" rx="9"/><text class="name" x="1055" y="55" text-anchor="middle">Web</text>
+      <line class="life" x1="120" y1="73" x2="120" y2="745"/><line class="life" x1="360" y1="73" x2="360" y2="745"/><line class="life" x1="600" y1="73" x2="600" y2="745"/><line class="life" x1="840" y1="73" x2="840" y2="745"/><line class="life" x1="1055" y1="73" x2="1055" y2="745"/>
+      <text class="phase" x="25" y="108">CONTINUOUS LIVE PATH</text><line class="msg amber" x1="600" y1="140" x2="840" y2="140"/><text class="label" x="720" y="130" text-anchor="middle">annotated H.264 + mic PCM</text><line class="msg violet" x1="840" y1="178" x2="1055" y2="178"/><text class="label" x="948" y="168" text-anchor="middle">Web RTC remote track with label</text>
+      <text class="phase" x="25" y="230">REGISTRATION CAPTURE</text><line class="msg green" x1="120" y1="265" x2="360" y2="265"/><text class="label" x="240" y="255" text-anchor="middle">POST /device/v1/registrations/capture</text><line class="msg green" x1="360" y1="303" x2="120" y2="303"/><text class="label" x="240" y="293" text-anchor="middle">202 queued</text><line class="msg amber" x1="360" y1="345" x2="600" y2="345"/><text class="label" x="480" y="335" text-anchor="middle">apply label + enqueue snapshots</text><line class="msg violet" x1="360" y1="387" x2="840" y2="387"/><text class="label" x="600" y="377" text-anchor="middle">RTM capture.state=capturing</text><line class="msg amber" x1="600" y1="429" x2="360" y2="429"/><text class="label" x="480" y="419" text-anchor="middle">clean full-body + portrait JPEG</text><line class="msg green" x1="360" y1="471" x2="120" y2="471"/><text class="label" x="240" y="461" text-anchor="middle">multipart JPEG → /api/v1/visitors</text><line class="msg green" x1="120" y1="513" x2="360" y2="513"/><text class="label" x="240" y="503" text-anchor="middle">201 visitor_id + checksums</text><line class="msg violet" x1="360" y1="555" x2="840" y2="555"/><text class="label" x="600" y="545" text-anchor="middle">RTM capture.state=stored</text>
+      <text class="phase" x="25" y="615">RTC CONTROL CALLBACKS</text><line class="msg violet" x1="840" y1="650" x2="360" y2="650"/><text class="label" x="600" y="640" text-anchor="middle">target bitrate / keyframe request / ConvoAI PCM</text><line class="msg amber" x1="360" y1="692" x2="600" y2="692"/><text class="label" x="480" y="682" text-anchor="middle">enqueue encoder / speaker controls</text>
+    </svg></div></section>
+
+    <section id="code"><h2>8. 程式與測試位置</h2><div class="grid"><article class="card"><h3>CV75 code</h3><p><a href="../rtsa/platform/cv75/README.md">platform/cv75/README.md</a><br><a href="../rtsa/platform/cv75/openapi.yaml">openapi.yaml</a><br><a href="../rtsa/platform/cv75/src/cv75_integration.cpp">cv75_integration.cpp</a></p></article><article class="card"><h3>RTSA code</h3><p><a href="../rtsa/include/simulator/transport.h">transport.h</a><br><a href="../rtsa/src/rtsa_lite_transport.cpp">rtsa_lite_transport.cpp</a></p></article><article class="card"><h3>N1 code</h3><p><a href="../n1-service/server.py">n1-service/server.py</a><br><a href="../n1-service/tests/test_api.py">N1/CV75 contract tests</a></p></article></div><pre>rtsa/platform/cv75/test.sh
+python3 -m unittest discover -s n1-service/tests -v</pre></section>
+
+    <section id="acceptance"><h2>9. CV75 驗收條件</h2><div class="table"><table><thead><tr><th>#</th><th>案例</th><th>通過條件</th></tr></thead><tbody><tr><td>1</td><td>Boot</td><td>UID 4001 自動 join；RTM ready；Web 收 annotated H.264。</td></tr><tr><td>2</td><td>REST latency</td><td>Capture POST 100 ms 內回 202；RTC cadence 不受影響。</td></tr><tr><td>3</td><td>Capture</td><td>clean full-body/portrait checksum 與 N1 DB 一致。</td></tr><tr><td>4</td><td>Label</td><td>不重連 RTC，Web remote track 看到更新名稱。</td></tr><tr><td>5</td><td>Congestion</td><td>BWE 真改 bitrate；keyframe request 後 SPS/PPS/IDR。</td></tr><tr><td>6</td><td>ConvoAI</td><td>PCM 連續播放；queue counter 可查；AEC reference 正確。</td></tr><tr><td>7</td><td>RTM privacy</td><td>狀態可見，payload/PII/token 不落工程 log。</td></tr><tr><td>8</td><td>N1 offline</td><td>bounded retry；RTC 不 leave；恢復後成功上傳。</td></tr></tbody></table></div></section>
+    <div class="footer">CES Vlog Demo · Local CV75 porting document · Source contracts are versioned with the repository.</div>
+  </main>
+</div>
+</body>
+</html>

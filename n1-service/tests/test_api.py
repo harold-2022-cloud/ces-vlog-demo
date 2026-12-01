@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from server import VisitorService, build_handler  # noqa: E402
-from http.server import ThreadingHTTPServer  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
 
 
 JPEG_A = b"\xff\xd8demo-full-body\xff\xd9"
@@ -138,6 +138,62 @@ class ApiTest(unittest.TestCase):
         )
         self.assertEqual(status, 202)
         self.assertEqual(deletion["state"], "completed")
+
+    def test_n1_to_cv75_capture_contract(self):
+        received = {}
+
+        class Cv75Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                received["path"] = self.path
+                received["headers"] = dict(self.headers.items())
+                received["body"] = json.loads(self.rfile.read(length))
+                self.send_response(202)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"state":"queued"}')
+
+            def log_message(self, *_):
+                pass
+
+        cv75_server = ThreadingHTTPServer(("127.0.0.1", 0), Cv75Handler)
+        cv75_thread = threading.Thread(target=cv75_server.serve_forever, daemon=True)
+        cv75_thread.start()
+        try:
+            host, port = cv75_server.server_address
+            self.service.cv75_capture_url = (
+                f"http://{host}:{port}/device/v1/registrations/capture"
+            )
+            self.service.cv75_bearer_token = "control-test-secret"
+            self.service.n1_public_base_url = "https://n1.local"
+
+            registration = self.create_registration()
+            status, result, _ = self.request(
+                "POST",
+                f"/registrations/{registration['registration_id']}/captures",
+                {"capture_types": ["full_body", "portrait"]},
+                {"X-Deletion-Token": registration["deletion_token"]},
+            )
+            self.assertEqual(status, 202)
+            self.assertEqual(result["cv75"]["state"], "accepted")
+            self.assertEqual(received["path"], "/device/v1/registrations/capture")
+            self.assertEqual(
+                received["headers"]["Authorization"],
+                "Bearer control-test-secret",
+            )
+            self.assertNotIn("X-Device-Key", received["headers"])
+            self.assertEqual(received["body"]["schema_version"], 1)
+            self.assertEqual(received["body"]["label"]["display_name"], "API Test Visitor")
+            self.assertEqual(
+                received["body"]["upload"]["url"],
+                "https://n1.local/api/v1/visitors",
+            )
+            self.assertEqual(len(received["body"]["captures"]), 2)
+            self.assertNotIn("email", json.dumps(received["body"]))
+        finally:
+            cv75_server.shutdown()
+            cv75_server.server_close()
+            cv75_thread.join(timeout=2)
 
     def test_complete_visitor_lifecycle(self):
         registration = self.create_registration()

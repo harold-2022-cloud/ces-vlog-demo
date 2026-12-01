@@ -45,6 +45,17 @@ scripts/start.sh
 scripts/status.sh
 ```
 
+啟用 CV75 device capture 時另外設定：
+
+```bash
+export CV75_CAPTURE_URL=https://cv75.local/device/v1/registrations/capture
+export CV75_BEARER_TOKEN=<device-control-secret>
+export N1_PUBLIC_BASE_URL=https://n1.local
+```
+
+CV75 REST/RTC/RTM contract 見 `../docs/cv75-porting-guide.html` 與
+`../rtsa/platform/cv75/openapi.yaml`。
+
 `config/device_key` 只供 CV75/N1 producer 讀取，不得送到 Browser 或寫入日誌。
 Browser 取得的 `deletion_token` 只存在 tab 的 `sessionStorage`；SQLite 只存 hash，
 token 可由 service secret 與 registration nonce 重建以支援 idempotent retry。

@@ -1,0 +1,274 @@
+openapi: 3.0.3
+info:
+  title: CES Vlog CV75 Device API
+  version: 1.0.0
+  description: >-
+    N1-to-CV75 control API. It is served only on the booth LAN over HTTPS.
+    Every request is authenticated by a provisioned bearer credential; visitor
+    email, Agora App Certificate, RTC token and N1 deletion token are forbidden.
+servers:
+  - url: https://cv75.local
+security:
+  - deviceControl: []
+paths:
+  /device/v1/health:
+    get:
+      operationId: getDeviceHealth
+      responses:
+        "200":
+          description: Current hardware and RTSA readiness.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceHealth"
+  /device/v1/registrations/capture:
+    post:
+      operationId: requestRegistrationCapture
+      description: >-
+        Enqueues a capture job and returns immediately. JPEG capture and N1
+        upload never run on the HTTP, encoder, TPU, RTC or RTM callback thread.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaptureCommand"
+      responses:
+        "202":
+          description: Capture job accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: >-
+            The request ID already exists. The caller reads the existing job
+            with GET /device/v1/captures/{request_id} instead of enqueuing it
+            a second time.
+        "429":
+          description: Capture queue is full.
+        "503":
+          description: Camera, TPU or encoder is not ready.
+  /device/v1/captures/{request_id}:
+    get:
+      operationId: getCaptureJob
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200":
+          description: Capture state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureJob"
+        "404":
+          description: Request ID not found.
+  /device/v1/labels/{registration_id}:
+    put:
+      operationId: applyVisitorLabel
+      description: Updates the TPU/overlay label used before H.264 encoding.
+      parameters:
+        - $ref: "#/components/parameters/RegistrationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name]
+              properties:
+                visitor_id:
+                  type: string
+                  pattern: ^vis_
+                display_name:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                expires_at_ms:
+                  type: integer
+                  format: int64
+      responses:
+        "204":
+          description: Label applied to TPU/overlay state.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: clearVisitorLabel
+      parameters:
+        - $ref: "#/components/parameters/RegistrationId"
+      responses:
+        "204":
+          description: Label removed from TPU/overlay state.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+components:
+  securitySchemes:
+    deviceControl:
+      type: http
+      scheme: bearer
+  parameters:
+    RequestId:
+      in: path
+      name: request_id
+      required: true
+      schema:
+        type: string
+        pattern: ^req_
+    RegistrationId:
+      in: path
+      name: registration_id
+      required: true
+      schema:
+        type: string
+        pattern: ^reg_
+  responses:
+    BadRequest:
+      description: Invalid schema, ID, capture kind or display name.
+    Unauthorized:
+      description: Missing or invalid device-control bearer credential.
+  schemas:
+    CaptureCommand:
+      type: object
+      additionalProperties: false
+      required:
+        - schema_version
+        - request_id
+        - registration_id
+        - label
+        - captures
+        - upload
+      properties:
+        schema_version:
+          type: integer
+          enum: [1]
+        request_id:
+          type: string
+          pattern: ^req_
+        registration_id:
+          type: string
+          pattern: ^reg_
+        label:
+          type: object
+          additionalProperties: false
+          required: [display_name]
+          properties:
+            display_name:
+              type: string
+              minLength: 1
+              maxLength: 80
+        captures:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [capture_id, capture_kind]
+            properties:
+              capture_id:
+                type: string
+                pattern: ^cap_
+              capture_kind:
+                type: string
+                enum: [full_body, portrait]
+        upload:
+          type: object
+          additionalProperties: false
+          required: [url]
+          properties:
+            url:
+              type: string
+              format: uri
+              description: N1 POST /api/v1/visitors endpoint.
+    AcceptedJob:
+      type: object
+      required: [request_id, state]
+      properties:
+        request_id:
+          type: string
+        state:
+          type: string
+          enum: [queued]
+    CaptureJob:
+      type: object
+      required: [request_id, registration_id, state]
+      properties:
+        request_id:
+          type: string
+        registration_id:
+          type: string
+        visitor_id:
+          type: string
+        state:
+          type: string
+          enum: [queued, capturing, uploading, stored, failed]
+        error_code:
+          type: string
+    DeviceHealth:
+      type: object
+      required:
+        - camera
+        - tpu
+        - encoder
+        - microphone
+        - speaker
+        - rtc
+        - rtm
+        - capture_queue_depth
+        - video_queue_depth
+        - audio_queue_depth
+        - video_frames_dropped
+        - audio_frames_dropped
+      properties:
+        camera:
+          type: string
+          enum: [ready, failed]
+        tpu:
+          type: string
+          enum: [ready, failed]
+        encoder:
+          type: string
+          enum: [ready, failed]
+        microphone:
+          type: string
+          enum: [ready, failed]
+        speaker:
+          type: string
+          enum: [ready, failed]
+        rtc:
+          type: string
+          enum: [joined, reconnecting, stopped, failed]
+        rtm:
+          type: string
+          enum: [ready, reconnecting, stopped, failed]
+        capture_queue_depth:
+          type: integer
+          minimum: 0
+        video_queue_depth:
+          type: integer
+          minimum: 0
+        audio_queue_depth:
+          type: integer
+          minimum: 0
+        video_frames_dropped:
+          type: integer
+          format: int64
+          minimum: 0
+        audio_frames_dropped:
+          type: integer
+          format: int64
+          minimum: 0

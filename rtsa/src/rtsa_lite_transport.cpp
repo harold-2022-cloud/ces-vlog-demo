@@ -36,6 +36,13 @@ class RtsaLiteTransport final : public MediaTransport {
 
   const char *name() const override { return "agora_rtsa_lite_1.10.1"; }
 
+  void set_observer(MediaTransportObserver *observer) override {
+    if (started_) {
+      throw std::runtime_error("set_observer must be called before RTSA start");
+    }
+    config_.observer = observer;
+  }
+
   void start() override {
     if (started_) throw std::runtime_error("RTSA-Lite transport already started");
     started_ = true;
@@ -213,6 +220,17 @@ class RtsaLiteTransport final : public MediaTransport {
            publish_result_state_ == RTM_MSG_STATE_RECEIVED;
   }
 
+  bool renew_token(const std::string &token) override {
+    if (!joined_ || token.empty()) return false;
+    const int result = agora_rtc_renew_token(connection_id_, token.c_str());
+    if (result < 0) {
+      log_api_failure("agora_rtc_renew_token", result);
+      return false;
+    }
+    logger_.event("rtsa_token_renewed");
+    return true;
+  }
+
   void stop() override {
     if (stopped_.exchange(true)) return;
     const bool had_sdk = initialized_ || connection_created_ || join_requested_ ||
@@ -285,7 +303,13 @@ class RtsaLiteTransport final : public MediaTransport {
       return;
     }
     if (data != nullptr && size != 0) {
-      {
+      // CV75 mode must return from the SDK callback immediately. The observer
+      // copies into a bounded speaker queue. Evidence file I/O remains only
+      // for the standalone file simulator, where no observer is configured.
+      if (config_.observer != nullptr) {
+        config_.observer->on_convoai_pcm(
+            uid, static_cast<const std::uint8_t *>(data), size, 16000, 1, 20);
+      } else {
         std::lock_guard<std::mutex> lock(audio_mutex_);
         received_audio_.write(static_cast<const char *>(data),
                               static_cast<std::streamsize>(size));
@@ -346,7 +370,6 @@ class RtsaLiteTransport final : public MediaTransport {
   void handle_rtm_data(const char *source, const void *message,
                        std::size_t size, rtm_message_type_e type,
                        const char *custom_type, const char *channel) {
-    (void)message;
     ++received_rtm_messages_;
     logger_.event("rtsa_rtm_data",
                   {{"source", source == nullptr ? "" : source},
@@ -354,6 +377,14 @@ class RtsaLiteTransport final : public MediaTransport {
                    {"bytes", std::to_string(size)},
                    {"message_type", std::to_string(type)},
                    {"custom_type", custom_type == nullptr ? "" : custom_type}});
+    // CV75 PORTING POINT: payload is deliberately omitted from logs. The
+    // observer may enqueue it for schema validation on an application thread.
+    if (config_.observer != nullptr && message != nullptr && size != 0) {
+      config_.observer->on_rtm_message(
+          source == nullptr ? "" : source, channel == nullptr ? "" : channel,
+          custom_type == nullptr ? "" : custom_type,
+          static_cast<const std::uint8_t *>(message), size);
+    }
   }
 
  private:
@@ -422,10 +453,14 @@ class RtsaLiteTransport final : public MediaTransport {
   }
   static void on_token_will_expire(connection_id_t connection_id,
                                    const char *) {
-    if (auto *self = active())
+    if (auto *self = active()) {
       self->logger_.event(
           "rtsa_token_will_expire",
           {{"connection_id", std::to_string(connection_id)}});
+      if (self->config_.observer != nullptr) {
+        self->config_.observer->on_token_will_expire();
+      }
+    }
   }
   static void on_user_joined(connection_id_t connection_id, std::uint32_t uid,
                              int elapsed_ms) {
@@ -451,21 +486,29 @@ class RtsaLiteTransport final : public MediaTransport {
   }
   static void on_target_bitrate_changed(connection_id_t connection_id,
                                         std::uint32_t target_bps) {
-    if (auto *self = active())
+    if (auto *self = active()) {
       self->logger_.event(
           "rtsa_target_bitrate",
           {{"connection_id", std::to_string(connection_id)},
            {"bps", std::to_string(target_bps)}});
+      if (self->config_.observer != nullptr) {
+        self->config_.observer->on_target_bitrate(target_bps);
+      }
+    }
   }
   static void on_key_frame_gen_req(connection_id_t connection_id,
                                    std::uint32_t uid,
                                    video_stream_type_e stream_type) {
-    if (auto *self = active())
+    if (auto *self = active()) {
       self->logger_.event(
           "rtsa_keyframe_requested",
           {{"connection_id", std::to_string(connection_id)},
            {"uid", std::to_string(uid)},
            {"stream_type", std::to_string(stream_type)}});
+      if (self->config_.observer != nullptr) {
+        self->config_.observer->on_key_frame_requested(uid);
+      }
+    }
   }
   static void on_rtc_stats(connection_id_t connection_id, rtc_stats_t stats) {
     if (auto *self = active())

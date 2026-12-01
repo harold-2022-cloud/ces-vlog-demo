@@ -103,11 +103,13 @@ class VisitorService:
         schema_path: Path,
         cv75_capture_url: str = "",
         cv75_bearer_token: str = "",
+        n1_public_base_url: str = "",
     ) -> None:
         self.data_root = data_root.resolve()
         self.schema_path = schema_path.resolve()
         self.cv75_capture_url = cv75_capture_url.strip()
         self.cv75_bearer_token = cv75_bearer_token
+        self.n1_public_base_url = n1_public_base_url.rstrip("/")
         self.db_path = self.data_root / "db" / "ces_vlog.sqlite3"
         self._log_lock = threading.Lock()
         self._create_layout()
@@ -434,33 +436,66 @@ class VisitorService:
         finally:
             connection.close()
 
-        cv75 = self._notify_cv75(registration_id, created)
+        cv75 = self._notify_cv75(
+            registration_id, registration["display_name"], created
+        )
         self.log_event("capture.requested", registration_id=registration_id, count=len(created), cv75=cv75["state"])
         return {"registration_id": registration_id, "state": "capture_pending", "captures": created, "cv75": cv75}
 
-    def _notify_cv75(self, registration_id: str, captures: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    def _notify_cv75(
+        self,
+        registration_id: str,
+        display_name: str,
+        captures: Sequence[Dict[str, Any]],
+    ) -> Dict[str, Any]:
         if not self.cv75_capture_url:
             return {"state": "browser_simulation", "detail": "Browser uploads the current RTC frame"}
+        if not self.cv75_bearer_token or not self.n1_public_base_url:
+            return {
+                "state": "misconfigured",
+                "detail": "CV75_BEARER_TOKEN and N1_PUBLIC_BASE_URL are required",
+            }
+        request_id = new_id("req")
         body = canonical_json(
             {
+                "schema_version": 1,
+                "request_id": request_id,
                 "registration_id": registration_id,
+                "label": {"display_name": display_name},
                 "captures": [
                     {"capture_id": item["capture_id"], "capture_kind": item["capture_kind"]}
                     for item in captures
                 ],
-                "upload_base_url": "/api/captures",
+                "upload": {"url": f"{self.n1_public_base_url}/api/v1/visitors"},
             }
         )
-        headers = {"Content-Type": "application/json", "X-Device-Key": self.device_key}
-        if self.cv75_bearer_token:
-            headers["Authorization"] = f"Bearer {self.cv75_bearer_token}"
+        headers = {
+            "Content-Type": "application/json",
+            "Idempotency-Key": request_id,
+            "Authorization": f"Bearer {self.cv75_bearer_token}",
+        }
         request = urllib.request.Request(self.cv75_capture_url, data=body, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(request, timeout=3) as response:
-                return {"state": "accepted", "http_status": response.status}
+                if response.status != HTTPStatus.ACCEPTED:
+                    self.log_event(
+                        "cv75.capture_notify_failed",
+                        registration_id=registration_id,
+                        error_type="UnexpectedHttpStatus",
+                        http_status=response.status,
+                    )
+                    return {
+                        "state": "unavailable",
+                        "detail": f"CV75 returned HTTP {response.status}; expected 202",
+                    }
+                return {
+                    "state": "accepted",
+                    "request_id": request_id,
+                    "http_status": response.status,
+                }
         except (urllib.error.URLError, TimeoutError) as error:
             self.log_event("cv75.capture_notify_failed", registration_id=registration_id, error_type=type(error).__name__)
-            return {"state": "unavailable", "detail": "CV75 command failed; browser upload remains available"}
+            return {"state": "unavailable", "detail": "CV75 capture command was not accepted"}
 
     def store_capture_images(
         self,
@@ -1392,6 +1427,9 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--schema", default=str(Path(__file__).with_name("schema.sql")))
     parser.add_argument("--cv75-capture-url", default=os.environ.get("CV75_CAPTURE_URL", ""))
     parser.add_argument("--cv75-bearer-token", default=os.environ.get("CV75_BEARER_TOKEN", ""))
+    parser.add_argument(
+        "--n1-public-base-url", default=os.environ.get("N1_PUBLIC_BASE_URL", "")
+    )
     return parser.parse_args(argv)
 
 
@@ -1402,6 +1440,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         Path(args.schema),
         cv75_capture_url=args.cv75_capture_url,
         cv75_bearer_token=args.cv75_bearer_token,
+        n1_public_base_url=args.n1_public_base_url,
     )
     server = ThreadingHTTPServer((args.host, args.port), build_handler(service))
     server.daemon_threads = True

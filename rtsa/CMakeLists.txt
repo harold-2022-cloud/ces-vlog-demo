@@ -27,6 +27,19 @@ if(NOT EXISTS "${RTSA_INCLUDE_DIR}/agora_rtc_api.h")
 endif()
 find_library(RTSA_LIBRARY NAMES agora-rtc-sdk PATHS "${RTSA_LIB_DIR}" NO_DEFAULT_PATH REQUIRED)
 
+# Platform-independent CV75 orchestration. The final CV75 executable links this
+# library with its BSP implementations of Cv75Platform and N1VisitorClient.
+add_library(ces_vlog_cv75_integration STATIC
+  platform/cv75/src/cv75_integration.cpp
+)
+target_include_directories(ces_vlog_cv75_integration PUBLIC
+  include
+  platform/cv75/include
+)
+target_compile_options(ces_vlog_cv75_integration PRIVATE
+  -Wall -Wextra -Wpedantic
+)
+
 add_executable(ces_vlog_rtsa_simulator
   src/rtsa_lite_transport.cpp
   ${COMMON_SOURCES}

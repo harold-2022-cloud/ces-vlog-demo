@@ -22,6 +22,7 @@ nohup setsid env \
   CES_VLOG_DATA_ROOT="$DATA_ROOT" \
   CV75_CAPTURE_URL="${CV75_CAPTURE_URL:-}" \
   CV75_BEARER_TOKEN="${CV75_BEARER_TOKEN:-}" \
+  N1_PUBLIC_BASE_URL="${N1_PUBLIC_BASE_URL:-}" \
   python3 "$SERVICE_DIR/server.py" >"$OUTPUT_LOG" 2>&1 </dev/null &
 
 service_pid=$!

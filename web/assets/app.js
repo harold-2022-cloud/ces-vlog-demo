@@ -56,6 +56,7 @@
     let webUid = null;
     let publisherVideoActive = false;
     let visitorSession = readVisitorSession();
+    let nativeCv75Pipeline = false;
 
     const liveView = document.querySelector("#live-view");
     const connectPanel = document.querySelector("#rtc-connect-panel");
@@ -277,10 +278,13 @@
       });
     };
 
-    const updateCaptureUi = (button, kind, blob) => {
+    const updateCaptureUi = (button, kind, blob = null, imageUrl = "") => {
       button.classList.add("captured");
       const preview = button.querySelector(".capture-preview");
-      if (preview) preview.style.backgroundImage = `url(${URL.createObjectURL(blob)})`;
+      if (preview && (blob || imageUrl)) {
+        const source = blob ? URL.createObjectURL(blob) : imageUrl;
+        preview.style.backgroundImage = `url(${source})`;
+      }
       if (kind === "full_body") {
         bodyCaptured = true;
         document.querySelector("#body-status").textContent = "Stored on N1 · Retake";
@@ -288,6 +292,22 @@
         portraitCaptured = true;
         document.querySelector("#portrait-status").textContent = "Stored on N1 · Retake";
       }
+    };
+
+    const waitForCv75Capture = async (captureId) => {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const registration = await apiRequest(
+          `/api/registrations/${visitorSession.registrationId}`,
+          { headers: authHeaders() },
+        );
+        const capture = registration.captures.find((item) => item.capture_id === captureId);
+        if (capture?.state === "stored") return { registration, capture };
+        if (capture?.state === "failed") {
+          throw new Error(capture.failure_code || "CV75 capture failed");
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+      }
+      throw new Error("Timed out waiting for CV75 JPEG upload");
     };
 
     document.querySelector("#visitor-form")?.addEventListener("submit", async (event) => {
@@ -348,29 +368,41 @@
         const kind = button.dataset.capture === "body" ? "full_body" : "portrait";
         const statusNode = document.querySelector(kind === "full_body" ? "#body-status" : "#portrait-status");
         button.setAttribute("disabled", "");
-        statusNode.textContent = "Reading RTC frame…";
+        statusNode.textContent = "Requesting CV75 capture…";
         try {
-          const jpeg = await captureRtcFrame();
-          statusNode.textContent = "Requesting capture slot…";
           const request = await apiRequest(`/api/registrations/${visitorSession.registrationId}/captures`, {
             method: "POST",
             headers: authHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({ capture_types: [kind] }),
           });
           const capture = request.captures[0];
-          statusNode.textContent = "Uploading JPEG to N1…";
-          const stored = await apiRequest(capture.upload_url, {
-            method: "POST",
-            headers: authHeaders({
-              "Content-Type": "image/jpeg",
-              "X-Captured-At-Ms": String(Date.now()),
-            }),
-            body: jpeg,
-          });
-          visitorSession.visitorId = stored.visitor_id;
+          if (request.cv75?.state === "accepted") {
+            nativeCv75Pipeline = true;
+            liveView?.classList.add("cv75-native-label");
+            statusNode.textContent = "CV75 is capturing and uploading…";
+            const stored = await waitForCv75Capture(capture.capture_id);
+            visitorSession.visitorId = stored.registration.visitor?.visitor_id;
+            const imageUrl = `${stored.capture.url}?access_token=${encodeURIComponent(visitorSession.deletionToken)}`;
+            updateCaptureUi(button, kind, null, imageUrl);
+          } else if (request.cv75?.state === "browser_simulation") {
+            statusNode.textContent = "Simulation: reading RTC frame…";
+            const jpeg = await captureRtcFrame();
+            statusNode.textContent = "Simulation: uploading JPEG to N1…";
+            const stored = await apiRequest(capture.upload_url, {
+              method: "POST",
+              headers: authHeaders({
+                "Content-Type": "image/jpeg",
+                "X-Captured-At-Ms": String(Date.now()),
+              }),
+              body: jpeg,
+            });
+            visitorSession.visitorId = stored.visitor_id;
+            updateCaptureUi(button, kind, jpeg);
+          } else {
+            throw new Error(request.cv75?.detail || "CV75 capture service is unavailable");
+          }
           visitorSession.updatedAtMs = Date.now();
           saveVisitorSession(visitorSession);
-          updateCaptureUi(button, kind, jpeg);
         } catch (error) {
           statusNode.textContent = `Capture failed · ${error.message}`;
         } finally {
@@ -400,8 +432,10 @@
         const name = saved.display_name;
         document.querySelector("#saved-name").textContent = name;
         document.querySelector("#registration-id").textContent = saved.registration_id;
-        document.querySelector("#face-label").textContent = `${name} · registered`;
-        document.querySelector(".face-box").classList.add("registered");
+        if (!nativeCv75Pipeline) {
+          document.querySelector("#face-label").textContent = `${name} · simulated`;
+          document.querySelector(".face-box").classList.add("registered");
+        }
         showPanel("label");
       } catch (error) {
         setFormStatus(`Unable to complete registration: ${error.message}`, true);
@@ -418,6 +452,8 @@
       document.querySelector("#portrait-status").textContent = "Ready to capture";
       document.querySelector("#face-label").textContent = "Unknown visitor · 96%";
       document.querySelector(".face-box").classList.remove("registered");
+      liveView?.classList.remove("cv75-native-label");
+      nativeCv75Pipeline = false;
       visitorSession = null;
       window.sessionStorage.removeItem(VISITOR_SESSION_KEY);
       document.querySelector("#visitor-form")?.reset();
