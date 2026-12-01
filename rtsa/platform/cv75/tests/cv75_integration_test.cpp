@@ -94,6 +94,10 @@ class FakePlatform final : public Cv75Platform {
                            int, int) override {
     speaker_bytes += size;
   }
+  void reset_speaker() override {
+    speaker_bytes = 0;
+    ++speaker_reset_count;
+  }
   void enqueue_encoder_bitrate(std::uint32_t target_bps) override {
     bitrate = target_bps;
   }
@@ -125,6 +129,7 @@ class FakePlatform final : public Cv75Platform {
   std::string label_name;
   std::string cleared_registration;
   std::atomic<std::size_t> speaker_bytes{0};
+  std::atomic<int> speaker_reset_count{0};
   std::atomic<std::uint32_t> bitrate{0};
   std::atomic<int> force_idr_count{0};
   std::atomic<std::size_t> rtm_received_bytes{0};
@@ -185,6 +190,24 @@ int main() {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   assert(transport.video_frames == 1);
+  assert(transport.audio_frames == 0);
+
+  std::string error;
+  assert(integration.set_audio_uplink(
+      "conv_test123456789", true,
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::system_clock::now().time_since_epoch())
+              .count() +
+          60000,
+      &error));
+  platform.emit_media();
+  const auto gated_media_deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (transport.audio_frames == 0 &&
+         std::chrono::steady_clock::now() < gated_media_deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  assert(transport.video_frames == 2);
   assert(transport.audio_frames == 1);
 
   std::vector<std::uint8_t> reply(640);
@@ -218,7 +241,6 @@ int main() {
       CaptureItem{"cap_fullbody123456", CaptureKind::kFullBody},
       CaptureItem{"cap_portrait123456", CaptureKind::kPortrait},
   };
-  std::string error;
   assert(integration.request_capture(command, &error));
   CaptureJobStatus job;
   assert(integration.capture_status(command.request_id, &job));
@@ -243,10 +265,54 @@ int main() {
   assert(health.camera_ready);
   assert(health.rtc_joined);
   assert(health.rtm_ready);
+  assert(health.audio_uplink_enabled);
   assert(health.video_queue_depth == 0);
   assert(health.audio_queue_depth == 0);
   assert(health.video_frames_dropped == 0);
   assert(health.audio_frames_dropped == 0);
+  assert(health.audio_frames_gated >= 1);
+
+  assert(integration.set_audio_uplink("conv_test123456789", false, 0,
+                                      &error));
+  assert(!integration.audio_uplink_status().enabled);
+  assert(platform.speaker_reset_count == 1);
+  assert(platform.speaker_bytes == 0);
+  transport.observer_->on_convoai_pcm(9001, reply.data(), reply.size(), 16000,
+                                      1, 20);
+  platform.emit_media();
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  assert(platform.speaker_bytes == 0);
+  assert(transport.audio_frames == 1);
+  assert(transport.video_frames == 3);
+
+  // If Browser/N1 disappears without DELETE, the device-local expiry must
+  // close RTSA PCM and reset buffered/current speaker playback.
+  assert(integration.set_audio_uplink(
+      "conv_expiry123456789", true,
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::system_clock::now().time_since_epoch())
+              .count() +
+          150,
+      &error));
+  transport.observer_->on_convoai_pcm(9001, reply.data(), reply.size(), 16000,
+                                      1, 20);
+  assert(platform.speaker_bytes == 640);
+  const auto expiry_deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (platform.speaker_reset_count < 2 &&
+         std::chrono::steady_clock::now() < expiry_deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  assert(!integration.audio_uplink_status().enabled);
+  assert(platform.speaker_reset_count >= 2);
+  assert(platform.speaker_bytes == 0);
+  transport.observer_->on_convoai_pcm(9001, reply.data(), reply.size(), 16000,
+                                      1, 20);
+  platform.emit_media();
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  assert(platform.speaker_bytes == 0);
+  assert(transport.audio_frames == 1);
+  assert(transport.video_frames == 4);
 
   integration.stop();
   return 0;

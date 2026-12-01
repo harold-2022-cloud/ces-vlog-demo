@@ -28,6 +28,11 @@ RTSA SDK send_video.h264 + send_audio_16k_1ch.pcm
 ConvoAI remote audio
   → RTSA decoded PCM callback
   → evidence/*.pcm + JSONL metadata
+
+Web Start conversation
+  → N1 starts ConvoAI Agent
+  → CV75 opens RTSA PCM gate
+  → Web Stop closes gate, resets speaker, then stops Agent
 ```
 
 目前 N1 的既有 runtime 仍位於 `/home/lychee/ces-vlog-rtsa-simulator`，搬移本機
@@ -81,5 +86,5 @@ RTC join/subscribe。正式產品仍應使用可信任 HTTPS。
 - `web/` 不連結 RTSA native library；它只透過 Agora Web SDK 訂閱 RTC。
 - `rtsa/` 不依賴 TEN Framework source tree；只呼叫 N1 本地 token/agent HTTP API。
 - App Certificate、RTC/RTM token、訪客照片與 RTM payload 不寫入 repository 或 JSONL。
-- Visitor REST、兩張 JPEG、artifact ingestion 與真刪除已實作；Web capture 目前擷取
-  RTSA file stream 的 RTC frame。CV75 實體相機/麥克風 adapter 仍待硬體移植。
+- Visitor REST、conversation lifecycle、CV75 RTSA audio gate contract、兩張 JPEG、
+  artifact ingestion 與真刪除已實作；CV75 實體硬體/HTTP adapters 仍待移植。

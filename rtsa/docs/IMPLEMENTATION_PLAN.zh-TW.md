@@ -63,6 +63,9 @@ token 不寫入設定檔、console 或 JSONL。`on_token_privilege_will_expire`
 - Camera H.264 與 mic PCM callback 已複製進 bounded queue，由獨立 sender
   threads 呼叫 RTSA；不阻塞 BSP encoder/audio callback。
 - `on_audio_data` 已導到 speaker PCM queue；token expiry 與 RTM receive 也已有 observer。
+- Mic/AEC 持續運行，但 RTSA PCM uplink 開機預設關閉；Web 透過 N1
+  conversation REST 開啟後才送 `send_pcm16()`。結束時先關 gate 並
+  `reset_speaker()`，再停 ConvoAI Agent。
 - 驗證 capture-to-send latency、timestamp 單調、丟 frame、AEC/AGC 與斷線恢復。
 
 ## 6. 與訪客/Vlog 的銜接

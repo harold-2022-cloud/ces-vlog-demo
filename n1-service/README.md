@@ -8,7 +8,7 @@
 ## Files
 
 - `server.py`：REST server、SQLite transaction、atomic object write 與 deletion workflow。
-- `schema.sql`：SQLite v1 schema。
+- `schema.sql`：SQLite v2 schema，包含 Visitor/Vlog 與 conversation sessions。
 - `scripts/start.sh`、`stop.sh`、`status.sh`：N1 runtime scripts。
 - `tests/test_api.py`：完整 visitor lifecycle integration test。
 - `../docs/data-model.html`：資料模型、API、時序、storage tree 與剩餘移植計畫。
@@ -49,9 +49,22 @@ scripts/status.sh
 
 ```bash
 export CV75_CAPTURE_URL=https://cv75.local/device/v1/registrations/capture
+export CV75_AUDIO_UPLINK_URL=https://cv75.local/device/v1/audio/uplink
 export CV75_BEARER_TOKEN=<device-control-secret>
 export N1_PUBLIC_BASE_URL=https://n1.local
+export CONVOAI_API_URL=http://127.0.0.1:8081
+export AGORA_CHANNEL=ces-vlog-live
+export AGORA_UID=4001
+export CONVOAI_GRAPH_NAME=voice_assistant
+export CONVERSATION_TIMEOUT_SECONDS=600
 ```
+
+Web 按「開始對話」時，N1 先呼叫 ConvoAI `/start`，成功後才開啟
+CV75 RTSA PCM uplink。結束時順序固定為：關 RTSA audio gate 並 reset
+speaker，再呼叫 ConvoAI `/stop`。若開 gate 失敗，N1 會 rollback 剛建立的
+Agent。若關 gate/reset 暫時失敗，session 保留 `conversation_stop_failed` 與
+可能仍開啟的 uplink 狀態；Web 會保留 End 按鍵供重試，而 CV75 expiry watchdog
+是最後一道自動關閉與 speaker reset 保護。
 
 CV75 REST/RTC/RTM contract 見 `../docs/cv75-porting-guide.html` 與
 `../rtsa/platform/cv75/openapi.yaml`。
@@ -66,6 +79,9 @@ token 可由 service secret 與 registration nonce 重建以支援 idempotent re
 | --- | --- | --- |
 | `POST /registrations` | Browser | 登記、consent、一次性 delete capability |
 | `POST /registrations/{id}/captures` | Browser | 建立 full-body／portrait capture revision |
+| `GET /registrations/{id}/conversation` | Browser | 查 Agent、audio gate 與 expiry 狀態 |
+| `POST /registrations/{id}/conversation` | Browser | 啟動 ConvoAI 後開啟 CV75 RTSA PCM uplink |
+| `DELETE /registrations/{id}/conversation` | Browser | 關 uplink、reset speaker，再停止 Agent |
 | `POST /captures/{id}/image` | Browser simulator | 上傳目前 RTC frame 的 JPEG |
 | `POST /v1/visitors` | CV75 | multipart 批次上傳兩張 JPEG |
 | `GET /registrations/{id}` | Browser | 查 active captures 與 visitor state |

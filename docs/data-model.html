@@ -48,6 +48,7 @@
         <tr><td>P1</td><td>Visitor REST：submit、capture request/upload、query、retake、delete</td><td><span class="state done">完成</span></td><td>HTTP lifecycle test 從 201 到 deletion completed。</td></tr>
         <tr><td>P2</td><td>Web：表單接 API、RTC frame → JPEG、Vlog query、真 delete</td><td><span class="state done">完成</span></td><td>Gateway same-origin route 可建立 registration。</td></tr>
         <tr><td>P3</td><td>embedding、tracking、clip、timeline、final Vlog ingestion contract</td><td><span class="state done">完成 storage contract</span></td><td>Producer 可用 device key 寫入，GET Vlog 可列出 objects。</td></tr>
+        <tr><td>P3.1</td><td>Conversation session：Web start/stop、ConvoAI Agent、CV75 RTSA audio gate</td><td><span class="state done">已實作</span></td><td>Agent start 成功後才開 gate；Stop 先 reset speaker 再停 Agent；ID/狀態落 SQLite。</td></tr>
         <tr><td>P4</td><td>CV75 camera snapshot adapter：clean frame → full-body/portrait JPEG</td><td><span class="state planned">待 CV75 移植</span></td><td>CV75 接 capture ID，上傳兩張 JPEG，checksum 與 N1 一致。</td></tr>
         <tr><td>P5</td><td>N1 model producers：embedding、tracker、clip selector、renderer</td><td><span class="state planned">待模型/媒體管線</span></td><td>實際 artifacts 經現有 endpoints 寫入；不直接操作 DB。</td></tr>
         <tr><td>P6</td><td>Production hardening：systemd、backup policy、disk quota、metrics</td><td><span class="state planned">產品化</span></td><td>重啟復原、低磁碟拒寫、告警與 retention 測試通過。</td></tr>
@@ -87,6 +88,7 @@
         <tr><td><strong>registrations</strong></td><td>表單與 workflow root</td><td><code>reg_*</code>, display_name, email, state, deletion_secret_nonce/hash, row_version</td><td>成功 purge 時刪除 PII</td></tr>
         <tr><td><strong>consent_records</strong></td><td>當時同意的 notice snapshot</td><td>notice_version + notice_sha256 + accepted_at_ms</td><td>registration cascade</td></tr>
         <tr><td><strong>capture_requests</strong></td><td>全身/頭像與重拍</td><td><code>(registration, kind, revision)</code> unique；每 kind 只有一個 active</td><td>registration cascade</td></tr>
+        <tr><td><strong>conversation_sessions</strong></td><td>Web 控制的 ConvoAI 會話</td><td><code>conv_*</code>、agent request/ID、RTC channel/UID、audio gate、expiry；每 registration 只有一個 open session</td><td>registration cascade</td></tr>
         <tr><td><strong>visitors</strong></td><td>兩張照片後的 processing subject</td><td>registration 1:1；opaque <code>vis_*</code></td><td>主刪除入口</td></tr>
         <tr><td><strong>media_objects</strong></td><td>所有 binary/file manifest</td><td>relative_path unique；byte_size；sha256；active/superseded/trash</td><td>visitor cascade + file purge</td></tr>
         <tr><td><strong>embeddings</strong></td><td>模型向量版本</td><td>source capture、model/version、dimension；每 visitor 一個 active</td><td>visitor cascade</td></tr>
@@ -96,7 +98,7 @@
         <tr><td><strong>deletion_jobs/items</strong></td><td>可驗證刪除結果</td><td>subject hash、counts、byte total、object hash</td><td>保留非 PII audit</td></tr>
         <tr><td><strong>audit_events</strong></td><td>安全事件</td><td>resource hash；不得寫 PII/token/path body</td><td>retention policy</td></tr>
       </tbody></table></div>
-      <p class="note">ID 是 server 產生的 time-sortable opaque ID：<code>reg_</code>、<code>vis_</code>、<code>cap_</code>、<code>obj_</code>、<code>emb_</code>、<code>clip_</code>、<code>vlog_</code>、<code>del_</code>。時間一律 UTC Unix epoch milliseconds；CV75 monotonic timestamp 只用於同機排序。</p>
+      <p class="note">ID 是 server 產生的 time-sortable opaque ID：<code>reg_</code>、<code>conv_</code>、<code>vis_</code>、<code>cap_</code>、<code>obj_</code>、<code>emb_</code>、<code>clip_</code>、<code>vlog_</code>、<code>del_</code>。時間一律 UTC Unix epoch milliseconds；CV75 monotonic timestamp 只用於同機排序。</p>
     </section>
 
     <section id="storage">

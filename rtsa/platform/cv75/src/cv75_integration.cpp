@@ -1,6 +1,7 @@
 #include "ces_vlog/cv75_integration.h"
 
 #include <algorithm>
+#include <chrono>
 #include <sstream>
 #include <utility>
 
@@ -9,6 +10,12 @@ namespace {
 
 bool has_prefix(const std::string &value, const char *prefix) {
   return value.rfind(prefix, 0) == 0;
+}
+
+std::int64_t wall_clock_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
 }
 
 std::string json_escape(const std::string &value) {
@@ -55,6 +62,8 @@ Cv75Integration::~Cv75Integration() { stop(); }
 
 bool Cv75Integration::start() {
   if (running_.exchange(true)) return false;
+  audio_uplink_enabled_ = false;
+  audio_uplink_expires_at_ms_ = 0;
   try {
     transport_.start();
     rtc_started_ = true;
@@ -79,6 +88,9 @@ bool Cv75Integration::start() {
 
   video_sender_ = std::thread(&Cv75Integration::video_send_loop, this);
   audio_sender_ = std::thread(&Cv75Integration::audio_send_loop, this);
+  audio_gate_expiry_worker_ =
+      std::thread(&Cv75Integration::audio_gate_expiry_loop, this);
+  rtm_publisher_ = std::thread(&Cv75Integration::rtm_publish_loop, this);
   capture_worker_ = std::thread(&Cv75Integration::capture_loop, this);
   token_renewal_worker_ =
       std::thread(&Cv75Integration::token_renewal_loop, this);
@@ -90,6 +102,12 @@ bool Cv75Integration::start() {
 
 void Cv75Integration::stop() {
   if (!running_.exchange(false)) return;
+  audio_uplink_enabled_ = false;
+  audio_uplink_expires_at_ms_ = 0;
+  {
+    std::lock_guard<std::mutex> lock(speaker_mutex_);
+    platform_.reset_speaker();
+  }
   platform_.stop();
   {
     std::lock_guard<std::mutex> lock(queue_mutex_);
@@ -100,12 +118,22 @@ void Cv75Integration::stop() {
     video_queue_.clear();
     audio_queue_.clear();
   }
+  {
+    std::lock_guard<std::mutex> lock(rtm_publish_mutex_);
+    rtm_publish_queue_.clear();
+  }
   queue_ready_.notify_all();
   video_ready_.notify_all();
   audio_ready_.notify_all();
+  audio_gate_ready_.notify_all();
+  rtm_publish_ready_.notify_all();
   token_ready_.notify_all();
   if (video_sender_.joinable()) video_sender_.join();
   if (audio_sender_.joinable()) audio_sender_.join();
+  if (audio_gate_expiry_worker_.joinable()) {
+    audio_gate_expiry_worker_.join();
+  }
+  if (rtm_publisher_.joinable()) rtm_publisher_.join();
   if (capture_worker_.joinable()) capture_worker_.join();
   if (token_renewal_worker_.joinable()) token_renewal_worker_.join();
   transport_.stop();
@@ -200,10 +228,68 @@ void Cv75Integration::clear_label(const std::string &registration_id) {
   }
 }
 
+bool Cv75Integration::set_audio_uplink(
+    const std::string &conversation_id, bool enabled,
+    std::int64_t expires_at_ms, std::string *error_code) {
+  auto reject = [&](const char *code) {
+    if (error_code != nullptr) *error_code = code;
+    return false;
+  };
+  if (!running_ || !has_prefix(conversation_id, "conv_")) {
+    return reject("invalid_conversation");
+  }
+  const std::int64_t now = wall_clock_ms();
+  if (enabled && (expires_at_ms <= now || expires_at_ms > now + 3600000)) {
+    return reject("invalid_audio_uplink_expiry");
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(conversation_mutex_);
+    conversation_id_ = conversation_id;
+  }
+  audio_uplink_expires_at_ms_ = enabled ? expires_at_ms : 0;
+  audio_uplink_enabled_ = enabled;
+  if (!enabled) {
+    {
+      std::lock_guard<std::mutex> lock(media_mutex_);
+      audio_frames_gated_.fetch_add(audio_queue_.size());
+      audio_queue_.clear();
+    }
+    // The gate is already closed before taking this lock. A callback which
+    // began earlier either finishes first and is cleared by reset_speaker(),
+    // or observes the closed gate after this reset completes.
+    std::lock_guard<std::mutex> lock(speaker_mutex_);
+    platform_.reset_speaker();
+  }
+  audio_gate_ready_.notify_all();
+
+  std::ostringstream message;
+  message << "{\"schema_version\":1,\"type\":\"conversation.state\","
+          << "\"conversation_id\":\"" << json_escape(conversation_id)
+          << "\",\"state\":\"" << (enabled ? "active" : "stopped")
+          << "\",\"audio_uplink\":" << (enabled ? "true" : "false")
+          << '}';
+  enqueue_rtm_state(message.str());
+  if (error_code != nullptr) error_code->clear();
+  return true;
+}
+
+AudioUplinkStatus Cv75Integration::audio_uplink_status() const {
+  AudioUplinkStatus result;
+  result.enabled = audio_uplink_open();
+  result.expires_at_ms = audio_uplink_expires_at_ms_.load();
+  {
+    std::lock_guard<std::mutex> lock(conversation_mutex_);
+    result.conversation_id = conversation_id_;
+  }
+  return result;
+}
+
 DeviceHealth Cv75Integration::health() const {
   DeviceHealth result = platform_.health();
   result.rtc_joined = rtc_started_;
   result.rtm_ready = transport_.rtm_ready();
+  result.audio_uplink_enabled = audio_uplink_open();
   {
     std::lock_guard<std::mutex> lock(queue_mutex_);
     result.capture_queue_depth = capture_queue_.size();
@@ -215,6 +301,7 @@ DeviceHealth Cv75Integration::health() const {
     result.video_frames_dropped = video_frames_dropped_;
     result.audio_frames_dropped = audio_frames_dropped_;
   }
+  result.audio_frames_gated = audio_frames_gated_.load();
   return result;
 }
 
@@ -246,6 +333,10 @@ void Cv75Integration::enqueue_pcm16(const Pcm16Frame &frame) {
   if (!running_ || frame.data == nullptr || frame.size != 640 ||
       frame.sample_rate_hz != 16000 || frame.channels != 1 ||
       frame.duration_ms != 20) {
+    return;
+  }
+  if (!audio_uplink_open()) {
+    ++audio_frames_gated_;
     return;
   }
   QueuedPcm16 owned;
@@ -289,16 +380,73 @@ void Cv75Integration::audio_send_loop() {
       frame = std::move(audio_queue_.front());
       audio_queue_.pop_front();
     }
-    transport_.send_pcm16(frame.data.data(), frame.data.size(),
-                          frame.monotonic_timestamp_ms);
+    if (audio_uplink_open()) {
+      transport_.send_pcm16(frame.data.data(), frame.data.size(),
+                            frame.monotonic_timestamp_ms);
+    } else {
+      ++audio_frames_gated_;
+    }
   }
+}
+
+void Cv75Integration::audio_gate_expiry_loop() {
+  while (running_) {
+    std::string expired_conversation;
+    {
+      std::unique_lock<std::mutex> lock(conversation_mutex_);
+      audio_gate_ready_.wait_for(lock, std::chrono::milliseconds(100));
+      if (!running_) return;
+      if (audio_uplink_enabled_.load() &&
+          audio_uplink_expires_at_ms_.load() <= wall_clock_ms()) {
+        expired_conversation = conversation_id_;
+      }
+    }
+    if (!expired_conversation.empty()) {
+      std::string ignored_error;
+      set_audio_uplink(expired_conversation, false, 0, &ignored_error);
+    }
+  }
+}
+
+void Cv75Integration::enqueue_rtm_state(std::string message) {
+  {
+    std::lock_guard<std::mutex> lock(rtm_publish_mutex_);
+    if (rtm_publish_queue_.size() >= kMaxRtmPublishQueue) {
+      rtm_publish_queue_.pop_front();
+    }
+    rtm_publish_queue_.push_back(std::move(message));
+  }
+  rtm_publish_ready_.notify_one();
+}
+
+void Cv75Integration::rtm_publish_loop() {
+  while (true) {
+    std::string message;
+    {
+      std::unique_lock<std::mutex> lock(rtm_publish_mutex_);
+      rtm_publish_ready_.wait(
+          lock, [&] { return !running_ || !rtm_publish_queue_.empty(); });
+      if (!running_ && rtm_publish_queue_.empty()) return;
+      message = std::move(rtm_publish_queue_.front());
+      rtm_publish_queue_.pop_front();
+    }
+    transport_.publish_rtm(message);
+  }
+}
+
+bool Cv75Integration::audio_uplink_open() const {
+  if (!audio_uplink_enabled_.load()) return false;
+  const std::int64_t expires_at_ms = audio_uplink_expires_at_ms_.load();
+  return expires_at_ms > wall_clock_ms();
 }
 
 void Cv75Integration::on_convoai_pcm(std::uint32_t,
                                      const std::uint8_t *data,
                                      std::size_t size, int sample_rate_hz,
                                      int channels, int duration_ms) {
-  if (running_ && data != nullptr && size != 0) {
+  if (data == nullptr || size == 0) return;
+  std::lock_guard<std::mutex> lock(speaker_mutex_);
+  if (running_ && audio_uplink_open()) {
     platform_.enqueue_speaker_pcm(data, size, sample_rate_hz, channels,
                                   duration_ms);
   }

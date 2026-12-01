@@ -66,11 +66,19 @@ struct DeviceHealth {
   bool tpu_ready{false};
   bool rtc_joined{false};
   bool rtm_ready{false};
+  bool audio_uplink_enabled{false};
   std::size_t capture_queue_depth{0};
   std::size_t video_queue_depth{0};
   std::size_t audio_queue_depth{0};
   std::uint64_t video_frames_dropped{0};
   std::uint64_t audio_frames_dropped{0};
+  std::uint64_t audio_frames_gated{0};
+};
+
+struct AudioUplinkStatus {
+  bool enabled{false};
+  std::string conversation_id;
+  std::int64_t expires_at_ms{0};
 };
 
 // Snapshot returned by GET /device/v1/captures/{request_id}. The HTTP layer
@@ -111,6 +119,9 @@ class Cv75Platform {
   virtual void enqueue_speaker_pcm(const std::uint8_t *data, std::size_t size,
                                    int sample_rate_hz, int channels,
                                    int duration_ms) = 0;
+  // Drop all queued PCM, stop current playback/DMA and reset the playback
+  // state. This must return quickly and is mandatory when a conversation ends.
+  virtual void reset_speaker() = 0;
   virtual void enqueue_encoder_bitrate(std::uint32_t target_bps) = 0;
   virtual void enqueue_force_idr() = 0;
   virtual void enqueue_rtm_message(const std::uint8_t *data, std::size_t size,
@@ -158,6 +169,12 @@ class Cv75Integration final : public simulator::MediaTransportObserver {
                    const std::string &display_name,
                    std::string *error_code);
   void clear_label(const std::string &registration_id);
+  // This gates only RTSA PCM publication. Cv75Platform keeps the microphone,
+  // AEC, AGC and NS pipeline running continuously.
+  bool set_audio_uplink(const std::string &conversation_id, bool enabled,
+                        std::int64_t expires_at_ms,
+                        std::string *error_code);
+  AudioUplinkStatus audio_uplink_status() const;
   DeviceHealth health() const;
 
   void on_convoai_pcm(std::uint32_t remote_uid,
@@ -186,6 +203,10 @@ class Cv75Integration final : public simulator::MediaTransportObserver {
   void enqueue_pcm16(const Pcm16Frame &frame);
   void video_send_loop();
   void audio_send_loop();
+  void audio_gate_expiry_loop();
+  void rtm_publish_loop();
+  void enqueue_rtm_state(std::string message);
+  bool audio_uplink_open() const;
   void capture_loop();
   void token_renewal_loop();
   void publish_capture_state(const CaptureCommand &command,
@@ -211,8 +232,22 @@ class Cv75Integration final : public simulator::MediaTransportObserver {
   std::deque<QueuedPcm16> audio_queue_;
   std::uint64_t video_frames_dropped_{0};
   std::uint64_t audio_frames_dropped_{0};
+  std::atomic<std::uint64_t> audio_frames_gated_{0};
   std::thread video_sender_;
   std::thread audio_sender_;
+  std::atomic<bool> audio_uplink_enabled_{false};
+  std::atomic<std::int64_t> audio_uplink_expires_at_ms_{0};
+  mutable std::mutex conversation_mutex_;
+  // Serializes ConvoAI PCM enqueue against speaker reset. Once disable/reset
+  // returns, a late remote-audio callback cannot enqueue another frame.
+  std::mutex speaker_mutex_;
+  std::condition_variable audio_gate_ready_;
+  std::string conversation_id_;
+  std::thread audio_gate_expiry_worker_;
+  std::mutex rtm_publish_mutex_;
+  std::condition_variable rtm_publish_ready_;
+  std::deque<std::string> rtm_publish_queue_;
+  std::thread rtm_publisher_;
   std::mutex token_mutex_;
   std::condition_variable token_ready_;
   bool token_renewal_requested_{false};
@@ -222,6 +257,7 @@ class Cv75Integration final : public simulator::MediaTransportObserver {
   static constexpr std::size_t kMaxCaptureQueue = 8;
   static constexpr std::size_t kMaxVideoQueue = 8;
   static constexpr std::size_t kMaxAudioQueue = 50;
+  static constexpr std::size_t kMaxRtmPublishQueue = 32;
 };
 
 const char *capture_kind_name(CaptureKind kind);

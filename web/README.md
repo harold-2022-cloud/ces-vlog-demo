@@ -6,12 +6,15 @@
 - `n1-vlog.html`：N1-655 Vlog 查詢、播放與真刪除 UI。
 
 `assets/app.js` 使用本地 vendored Agora Web SDK，加入 `ces-vlog-live` 並訂閱
-publisher UID `4001` 的 H.264 video；audio tracks 也會訂閱並依瀏覽器 autoplay
-規則播放。
+publisher UID `4001` 的 H.264 video。Web 不播放 CV75 mic track；ConvoAI remote
+audio 只在「開始對話」後播放，結束時立即停止。
 
 Visitor UI 會呼叫 N1 `:8082` backend：submit 寫入 registration/consent，拍照將目前
 RTC `<video>` frame 編碼成 JPEG 並上傳，Vlog 頁查詢 visitor artifacts，刪除收到
 `completed` job 後才改畫面。Deletion capability 只存在 tab `sessionStorage`。
+
+對話按鍵只呼叫 N1 same-origin conversation REST。開始順序為 Agent start →
+CV75 RTSA PCM gate open；結束順序為 gate close + speaker reset → Agent stop。
 
 ## Deploy to N1
 

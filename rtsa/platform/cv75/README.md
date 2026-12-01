@@ -53,6 +53,8 @@ POST   /device/v1/registrations/capture
 GET    /device/v1/captures/{request_id}
 PUT    /device/v1/labels/{registration_id}
 DELETE /device/v1/labels/{registration_id}
+GET    /device/v1/audio/uplink
+PUT    /device/v1/audio/uplink
 ```
 
 Capture request example：
@@ -135,7 +137,7 @@ ces_vlog::cv75::Cv75Integration app(platform, n1_client, *transport);
 if (!app.start()) return 1;
 
 // HTTP server maps routes to request_capture(), capture_status(),
-// apply_label(), health(), and clear_label().
+// apply_label(), set_audio_uplink(), health(), and clear_label().
 http_server.run();
 
 app.stop();
@@ -145,7 +147,8 @@ app.stop();
 
 ```text
 annotated H.264 AU → owned bounded queue → transport.send_h264()
-mic PCM16 16k mono 20ms → owned bounded queue → transport.send_pcm16()
+mic PCM16 16k mono 20ms → audio gate → owned bounded queue
+                            → transport.send_pcm16()
 RTSA on_audio_data → observer → platform.enqueue_speaker_pcm()
 RTSA target bitrate → observer → encoder control thread
 RTSA key-frame request → observer → encoder force-IDR
@@ -155,6 +158,29 @@ RTSA token expiry → renewal worker → N1 token API
 
 `on_audio_data`、bitrate、keyframe、token expiry 都是 SDK callback；observer 實作只
 enqueue，不得同步呼叫 speaker、encoder、HTTP 或 filesystem。
+
+### Conversation audio gate
+
+CV75 的 microphone capture 與 AEC/AGC/NS 一直運行；這個 gate 只決定 PCM
+是否進入 RTSA sender queue：
+
+```http
+PUT /device/v1/audio/uplink
+Authorization: Bearer <device-control-secret>
+Content-Type: application/json
+
+{"schema_version":1,"conversation_id":"conv_...","enabled":true,
+ "expires_at_ms":1796112600000}
+```
+
+- 開機、RTC reconnect 和 runtime restart 後預設都是 `enabled=false`。
+- `enabled=false` 會丟棄 audio sender queue，呼叫
+  `Cv75Platform::reset_speaker()` 清空 playback queue／停 DMA／重置播放狀態。
+- conversation inactive 時，ConvoAI remote PCM 也不會交給 speaker。
+- `expires_at_ms` 是 safety watchdog；Web 離開或 N1 斷線時，CV75 仍會自動關 gate
+  並 reset speaker。
+- `audio_frames_gated` 計數可從 health API 驗證非 conversation 期間沒有
+  PCM 送往 ConvoAI。
 
 Token renewal worker 呼叫 N1 HTTPS gateway：
 
@@ -188,6 +214,7 @@ JSONL 只記 sender、channel、bytes、custom type，不記 payload。
 
 ```bash
 export CV75_CAPTURE_URL=https://cv75.local/device/v1/registrations/capture
+export CV75_AUDIO_UPLINK_URL=https://cv75.local/device/v1/audio/uplink
 export CV75_BEARER_TOKEN=<device-control-secret>
 export N1_PUBLIC_BASE_URL=https://n1.local
 ```
@@ -204,3 +231,5 @@ export N1_PUBLIC_BASE_URL=https://n1.local
 6. ConvoAI PCM 連續播放；speaker queue overrun/underrun 有 counter。
 7. RTM 可見 queued/capturing/uploading/stored；payload 不落工程 log。
 8. N1 暫時離線時使用 bounded retry queue，RTC 不 leave。
+9. 開機未按「開始對話」時 `audio_frames_gated` 增加、RTC audio send 為 0。
+10. 按「結束對話」後 speaker queue 立即清空且不再播放 remote PCM。

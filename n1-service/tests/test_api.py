@@ -195,6 +195,235 @@ class ApiTest(unittest.TestCase):
             cv75_server.server_close()
             cv75_thread.join(timeout=2)
 
+    def test_web_conversation_controls_convoai_and_cv75_audio_gate(self):
+        calls = []
+
+        class ControlHandler(BaseHTTPRequestHandler):
+            def _payload(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                return json.loads(self.rfile.read(length))
+
+            def do_POST(self):
+                payload = self._payload()
+                calls.append((self.path, payload, dict(self.headers.items())))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                if self.path == "/start":
+                    self.wfile.write(b'{"code":"0","data":{"agent_id":"agent_test_001"}}')
+                else:
+                    self.wfile.write(b'{"code":"0","data":{}}')
+
+            def do_PUT(self):
+                payload = self._payload()
+                calls.append((self.path, payload, dict(self.headers.items())))
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        control_server = ThreadingHTTPServer(("127.0.0.1", 0), ControlHandler)
+        control_thread = threading.Thread(target=control_server.serve_forever, daemon=True)
+        control_thread.start()
+        try:
+            host, port = control_server.server_address
+            base_url = f"http://{host}:{port}"
+            self.service.convoai_api_url = base_url
+            self.service.cv75_audio_uplink_url = f"{base_url}/device/v1/audio/uplink"
+            self.service.cv75_bearer_token = "control-test-secret"
+
+            registration = self.create_registration()
+            registration_id = registration["registration_id"]
+            auth = {"X-Deletion-Token": registration["deletion_token"]}
+            status, started, _ = self.request(
+                "POST", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 201)
+            self.assertEqual(started["state"], "active")
+            self.assertTrue(started["audio_uplink_enabled"])
+            self.assertEqual(started["agent_id"], "agent_test_001")
+            self.assertEqual(calls[0][0], "/start")
+            self.assertEqual(calls[0][1]["channel_name"], "ces-vlog-live")
+            self.assertEqual(calls[0][1]["user_uid"], 4001)
+            self.assertEqual(calls[1][0], "/device/v1/audio/uplink")
+            self.assertTrue(calls[1][1]["enabled"])
+            self.assertEqual(
+                calls[1][2]["Authorization"], "Bearer control-test-secret"
+            )
+
+            status, current, _ = self.request(
+                "GET", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(current["conversation_id"], started["conversation_id"])
+
+            status, stopped, _ = self.request(
+                "DELETE", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(stopped["state"], "stopped")
+            self.assertFalse(stopped["audio_uplink_enabled"])
+            self.assertEqual(calls[2][0], "/device/v1/audio/uplink")
+            self.assertFalse(calls[2][1]["enabled"])
+            self.assertEqual(calls[3][0], "/stop")
+        finally:
+            control_server.shutdown()
+            control_server.server_close()
+            control_thread.join(timeout=2)
+
+    def test_conversation_start_rolls_back_agent_when_cv75_gate_fails(self):
+        calls = []
+
+        class FailingGateHandler(BaseHTTPRequestHandler):
+            def _payload(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                return json.loads(self.rfile.read(length))
+
+            def do_POST(self):
+                payload = self._payload()
+                calls.append((self.path, payload))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                if self.path == "/start":
+                    self.wfile.write(b'{"code":"0","data":{"agent_id":"agent_rollback"}}')
+                else:
+                    self.wfile.write(b'{"code":"0","data":{}}')
+
+            def do_PUT(self):
+                payload = self._payload()
+                calls.append((self.path, payload))
+                self.send_response(503)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"error":"device_unavailable"}')
+
+            def log_message(self, *_):
+                pass
+
+        control_server = ThreadingHTTPServer(("127.0.0.1", 0), FailingGateHandler)
+        control_thread = threading.Thread(target=control_server.serve_forever, daemon=True)
+        control_thread.start()
+        try:
+            host, port = control_server.server_address
+            base_url = f"http://{host}:{port}"
+            self.service.convoai_api_url = base_url
+            self.service.cv75_audio_uplink_url = f"{base_url}/device/v1/audio/uplink"
+            self.service.cv75_bearer_token = "rollback-test-secret"
+
+            registration = self.create_registration()
+            registration_id = registration["registration_id"]
+            auth = {"X-Deletion-Token": registration["deletion_token"]}
+            status, failed, _ = self.request(
+                "POST", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 502)
+            self.assertEqual(failed["error"]["code"], "conversation_start_failed")
+            self.assertEqual(
+                [call[0] for call in calls],
+                [
+                    "/start",
+                    "/device/v1/audio/uplink",
+                    "/stop",
+                    "/device/v1/audio/uplink",
+                ],
+            )
+            self.assertTrue(calls[1][1]["enabled"])
+            self.assertFalse(calls[3][1]["enabled"])
+
+            status, current, _ = self.request(
+                "GET", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(current["state"], "failed")
+            self.assertFalse(current["audio_uplink_enabled"])
+            self.assertEqual(current["failure_code"], "conversation_start_failed")
+        finally:
+            control_server.shutdown()
+            control_server.server_close()
+            control_thread.join(timeout=2)
+
+    def test_conversation_stop_keeps_cv75_state_and_can_retry_reset(self):
+        calls = []
+        disable_attempts = 0
+
+        class RetryStopHandler(BaseHTTPRequestHandler):
+            def _payload(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                return json.loads(self.rfile.read(length))
+
+            def do_POST(self):
+                payload = self._payload()
+                calls.append((self.path, payload))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                if self.path == "/start":
+                    self.wfile.write(b'{"code":"0","data":{"agent_id":"agent_retry"}}')
+                else:
+                    self.wfile.write(b'{"code":"0","data":{}}')
+
+            def do_PUT(self):
+                nonlocal disable_attempts
+                payload = self._payload()
+                calls.append((self.path, payload))
+                if not payload["enabled"]:
+                    disable_attempts += 1
+                if not payload["enabled"] and disable_attempts == 1:
+                    self.send_response(503)
+                    self.end_headers()
+                    return
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        control_server = ThreadingHTTPServer(("127.0.0.1", 0), RetryStopHandler)
+        control_thread = threading.Thread(target=control_server.serve_forever, daemon=True)
+        control_thread.start()
+        try:
+            host, port = control_server.server_address
+            base_url = f"http://{host}:{port}"
+            self.service.convoai_api_url = base_url
+            self.service.cv75_audio_uplink_url = f"{base_url}/device/v1/audio/uplink"
+            self.service.cv75_bearer_token = "retry-stop-secret"
+
+            registration = self.create_registration()
+            registration_id = registration["registration_id"]
+            auth = {"X-Deletion-Token": registration["deletion_token"]}
+            status, _, _ = self.request(
+                "POST", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 201)
+
+            status, failed, _ = self.request(
+                "DELETE", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 502)
+            self.assertEqual(failed["error"]["code"], "conversation_stop_failed")
+            status, current, _ = self.request(
+                "GET", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(current["state"], "failed")
+            self.assertTrue(current["audio_uplink_enabled"])
+            self.assertEqual(current["failure_code"], "conversation_stop_failed")
+
+            status, stopped, _ = self.request(
+                "DELETE", f"/registrations/{registration_id}/conversation", headers=auth
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(stopped["state"], "stopped")
+            self.assertFalse(stopped["audio_uplink_enabled"])
+            self.assertEqual(disable_attempts, 2)
+            self.assertEqual([path for path, _ in calls].count("/stop"), 2)
+        finally:
+            control_server.shutdown()
+            control_server.server_close()
+            control_thread.join(timeout=2)
+
     def test_complete_visitor_lifecycle(self):
         registration = self.create_registration()
         registration_id = registration["registration_id"]

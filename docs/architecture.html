@@ -171,13 +171,13 @@
             <p class="section-lead">
               目前已走通 N1-655 的檔案影音 RTSA-Lite 發流、ConvoAI PCM 回傳、RTM
               雙向訊息與瀏覽器 H.264 訂閱。Visitor REST、RTC frame JPEG、SQLite、artifact
-              ingestion 與真刪除已走通；CV75 實體 sensor 採集尚未接入。
+              ingestion、對話 start/stop 編排與真刪除已走通；CV75 實體 sensor 採集尚未接入。
             </p>
             <div class="grid three">
               <article class="card done">
                 <div class="kicker">Implemented</div>
                 <h3>Transport path</h3>
-                <p>RTSA-Lite C API、H.264 access units、PCM 20 ms pacing、Opus、ConvoAI PCM callback。</p>
+                <p>RTSA-Lite C API、H.264 access units、受控 PCM 20 ms uplink、Opus、ConvoAI PCM callback 與 speaker reset。</p>
               </article>
               <article class="card done">
                 <div class="kicker">Implemented</div>
@@ -212,7 +212,7 @@
                 <h3>Web + RTSA runtime</h3>
                 <ul>
                   <li>Static UI :8090</li>
-                  <li>Token / agent API :8081</li>
+                  <li>Visitor / conversation / token API</li>
                   <li>RTSA-Lite C++ publisher</li>
                   <li>RTM + JSONL + PCM evidence</li>
                 </ul>
@@ -274,7 +274,7 @@
                 <tr><td><a href="../rtsa/src/jsonl_logger.cpp">rtsa/src/jsonl_logger.cpp</a></td><td>JSON escaping 與 thread-safe JSONL events；不落 token/payload。</td></tr>
                 <tr><td><a href="../rtsa/scripts/run_with_agent.sh">rtsa/scripts/run_with_agent.sh</a></td><td>短效 token、ConvoAI worker start/stop 和執行邊界。</td></tr>
                 <tr><td><a href="../rtsa/scripts/validate_rtm_two_peer.sh">rtsa/scripts/validate_rtm_two_peer.sh</a></td><td>SDK 官方 peer 的雙向 RTM + RTC/ConvoAI acceptance case。</td></tr>
-                <tr><td><a href="../web/assets/app.js">web/assets/app.js</a></td><td>Web subscriber token、join、user-published、subscribe、video/audio play 與 UI 狀態。</td></tr>
+                <tr><td><a href="../web/assets/app.js">web/assets/app.js</a></td><td>Web subscriber token、join、UID 4001 video、ConvoAI audio，以及對話 start/stop UI 狀態。</td></tr>
                 <tr><td><a href="../web/cv75-register.html">web/cv75-register.html</a></td><td>訪客登記/拍照/標籤流程與 RTC player 容器。</td></tr>
                 <tr><td><a href="../web/scripts/deploy_web.sh">web/scripts/deploy_web.sh</a></td><td>只部署 Web assets 與本架構文檔，不碰 RTSA binary。</td></tr>
               </tbody>
@@ -287,7 +287,7 @@
             <div class="diagram">
               <svg viewBox="0 0 1200 860" role="img" aria-labelledby="rtc-title rtc-desc">
                 <title id="rtc-title">RTC and ConvoAI sequence</title>
-                <desc id="rtc-desc">N1 starts the agent and RTSA publisher, publishes H264 and PCM to Agora, then the browser joins and subscribes while ConvoAI returns audio.</desc>
+                <desc id="rtc-desc">CV75 joins RTC and continuously publishes H264. After Web registration, N1 starts ConvoAI and opens the RTSA PCM gate; stopping closes the gate and resets the speaker.</desc>
                 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" /></marker></defs>
 
                 <rect class="participant participant-web" x="30" y="25" width="180" height="50" rx="9"/><text class="name" x="120" y="56" text-anchor="middle">Laptop Web</text>
@@ -300,25 +300,25 @@
                 <text class="phase" x="30" y="115">STARTUP</text>
                 <line class="msg msg-green" x1="590" y1="145" x2="350" y2="145"/><text x="470" y="136" text-anchor="middle">POST /token/generate · channel + UID 4001</text>
                 <line class="msg return" x1="350" y1="180" x2="590" y2="180"/><text class="label" x="470" y="171" text-anchor="middle">appId + short-lived RTC/RTM token</text>
-                <line class="msg msg-green" x1="590" y1="215" x2="350" y2="215"/><text x="470" y="206" text-anchor="middle">POST /start · voice_assistant</text>
-                <line class="msg msg-amber" x1="350" y1="250" x2="1080" y2="250"/><text x="715" y="241" text-anchor="middle">create ConvoAI worker</text>
-                <line class="msg msg-amber" x1="590" y1="290" x2="840" y2="290"/><text x="715" y="281" text-anchor="middle">agora_rtc_init → create → join</text>
-                <line class="msg return" x1="840" y1="325" x2="590" y2="325"/><text class="label" x="715" y="316" text-anchor="middle">on_join_channel_success</text>
+                <line class="msg msg-amber" x1="590" y1="215" x2="840" y2="215"/><text x="715" y="206" text-anchor="middle">agora_rtc_init → create → join</text>
+                <line class="msg return" x1="840" y1="250" x2="590" y2="250"/><text class="label" x="715" y="241" text-anchor="middle">on_join_channel_success</text>
+                <line class="msg msg-amber" x1="590" y1="290" x2="840" y2="290"/><text x="715" y="281" text-anchor="middle">H.264 + label continuously · PCM gate OFF</text>
+                <line class="msg return" x1="840" y1="325" x2="120" y2="325"/><text class="label" x="480" y="316" text-anchor="middle">Web may subscribe to annotated video</text>
 
-                <text class="phase" x="30" y="375">MEDIA</text>
-                <line class="msg msg-amber" x1="590" y1="410" x2="840" y2="410"/><text x="715" y="401" text-anchor="middle">H.264 AU · 25 fps</text>
-                <line class="msg msg-amber" x1="590" y1="445" x2="840" y2="445"/><text x="715" y="436" text-anchor="middle">PCM S16LE · 16 kHz mono · 20 ms</text>
-                <line class="msg msg-amber" x1="840" y1="480" x2="1080" y2="480"/><text x="960" y="471" text-anchor="middle">Opus input → conversation</text>
-                <line class="msg return msg-amber" x1="1080" y1="515" x2="840" y2="515"/><text class="label" x="960" y="506" text-anchor="middle">ConvoAI audio</text>
-                <line class="msg return msg-green" x1="840" y1="550" x2="590" y2="550"/><text class="label" x="715" y="541" text-anchor="middle">decoded PCM callback + remote UID</text>
+                <text class="phase" x="30" y="375">START CONVERSATION</text>
+                <line class="msg msg-blue" x1="120" y1="410" x2="350" y2="410"/><text x="235" y="401" text-anchor="middle">POST /registrations/{id}/conversation</text>
+                <line class="msg msg-amber" x1="350" y1="445" x2="1080" y2="445"/><text x="715" y="436" text-anchor="middle">POST /start · create ConvoAI worker</text>
+                <line class="msg msg-green" x1="350" y1="480" x2="590" y2="480"/><text x="470" y="471" text-anchor="middle">PUT /device/v1/audio/uplink · enabled</text>
+                <line class="msg msg-amber" x1="590" y1="515" x2="840" y2="515"/><text x="715" y="506" text-anchor="middle">PCM S16LE · 16 kHz mono · 20 ms</text>
+                <line class="msg return msg-green" x1="1080" y1="550" x2="590" y2="550"/><text class="label" x="835" y="541" text-anchor="middle">decoded PCM → CV75 speaker</text>
 
                 <text class="phase" x="30" y="600">WEB SUBSCRIBE</text>
                 <line class="msg msg-blue" x1="120" y1="635" x2="350" y2="635"/><text x="235" y="626" text-anchor="middle">POST /token/generate · Web UID</text>
                 <line class="msg return" x1="350" y1="670" x2="120" y2="670"/><text class="label" x="235" y="661" text-anchor="middle">subscriber token</text>
                 <line class="msg msg-blue" x1="120" y1="705" x2="840" y2="705"/><text x="480" y="696" text-anchor="middle">Agora Web SDK join · codec h264</text>
                 <line class="msg return msg-blue" x1="840" y1="740" x2="120" y2="740"/><text class="label" x="480" y="731" text-anchor="middle">user-published · UID 4001</text>
-                <line class="msg msg-blue" x1="120" y1="775" x2="840" y2="775"/><text x="480" y="766" text-anchor="middle">subscribe(video/audio)</text>
-                <line class="msg return msg-blue" x1="840" y1="810" x2="120" y2="810"/><text class="label" x="480" y="801" text-anchor="middle">videoTrack.play + audioTrack.play</text>
+                <line class="msg msg-blue" x1="120" y1="775" x2="840" y2="775"/><text x="480" y="766" text-anchor="middle">subscribe UID 4001 video + ConvoAI audio</text>
+                <line class="msg return msg-blue" x1="840" y1="810" x2="120" y2="810"/><text class="label" x="480" y="801" text-anchor="middle">never play CV75 mic; ConvoAI audio only while active</text>
               </svg>
             </div>
           </section>
@@ -360,7 +360,8 @@
                   <li>向 N1 token API 取得 Web subscriber token。</li>
                   <li>建立 Agora Web client，加入同一 channel。</li>
                   <li>只把 UID 4001 的 remote video 放進 player。</li>
-                  <li>播放 RTSA input audio 與 ConvoAI remote audio。</li>
+                  <li>永不播放 UID 4001 的麥克風 track；只在對話 active 時播放 ConvoAI remote audio。</li>
+                  <li>呼叫 N1 conversation REST 控制開始／關閉對話。</li>
                   <li>呈現 visitor/Vlog demo interactions。</li>
                 </ul>
               </article>
@@ -368,8 +369,8 @@
                 <h3>RTSA owns</h3>
                 <ul class="status-list">
                   <li>H.264 access-unit framing 與即時 pacing。</li>
-                  <li>PCM framing、SDK Opus encode、RTC publish。</li>
-                  <li>ConvoAI decoded PCM receive/evidence。</li>
+                  <li>麥克風/AEC 持續運作；只在 audio gate 開啟時送 PCM。</li>
+                  <li>ConvoAI decoded PCM receive；關閉時清 queue、停止 DMA 並 reset speaker。</li>
                   <li>RTM lifecycle 與 metadata-only logs。</li>
                   <li>SDK ordered cleanup 與 native callbacks。</li>
                 </ul>

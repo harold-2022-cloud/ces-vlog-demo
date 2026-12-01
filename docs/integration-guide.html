@@ -124,7 +124,7 @@
               <div class="arrow">↔</div>
               <article class="node cloud"><small>AGORA</small><h3>RTC / RTM / ConvoAI</h3><ul><li>RTC H.264 + Opus</li><li>ConvoAI remote audio</li><li>RTM device/status events</li><li>不保存 Visitor storage</li></ul></article>
             </div>
-            <div class="grid three" style="margin-top:14px"><article class="card"><h3>HTTPS REST</h3><p>低頻控制與持久化：登記、拍照命令、照片上傳、查詢、刪除。</p></article><article class="card"><h3>RTC</h3><p>即時媒體：CV75 annotated H.264、mic audio、ConvoAI reply audio。</p></article><article class="card"><h3>RTM</h3><p>即時 metadata：device ready、capture state、label state；不傳 JPEG 或影音。</p></article></div>
+            <div class="grid three" style="margin-top:14px"><article class="card"><h3>HTTPS REST</h3><p>低頻控制與持久化：登記、拍照命令、conversation start/stop、照片上傳、查詢、刪除。</p></article><article class="card"><h3>RTC</h3><p>即時媒體：CV75 annotated H.264 持續發送；mic PCM 只在 Web 開始對話後發往 ConvoAI。</p></article><article class="card"><h3>RTM</h3><p>即時 metadata：device、capture、label、conversation state；不傳 JPEG 或影音。</p></article></div>
           </section>
 
           <section id="https">
@@ -138,16 +138,18 @@
                   <tr><td>Browser</td><td><code>POST /api/token/generate</code></td><td>N1 :8081 <code>/token/generate</code></td><td>Web subscriber RTC token。</td><td><span class="state ok">目前已用</span></td></tr>
                   <tr><td>Browser</td><td><code>POST /api/registrations</code></td><td>N1 :8082</td><td>保存姓名、email、consent，建立 registration ID。</td><td><span class="state ok">已實作</span></td></tr>
                   <tr><td>Browser</td><td><code>POST /api/registrations/{id}/captures</code></td><td>N1 :8082</td><td>建立 full-body／portrait revision；可通知 CV75。</td><td><span class="state ok">已實作</span></td></tr>
+                  <tr><td>Browser</td><td><code>GET/POST/DELETE /api/registrations/{id}/conversation</code></td><td>N1 :8082 → ConvoAI/CV75</td><td>查狀態、開始 Agent 後開 RTSA audio gate，或關 gate/reset speaker 後停 Agent。</td><td><span class="state ok">已實作</span></td></tr>
                   <tr><td>Browser</td><td><code>GET /api/registrations/{id}</code></td><td>N1 :8082</td><td>查 active capture、checksum 與 visitor state。</td><td><span class="state ok">已實作</span></td></tr>
                   <tr><td>Browser</td><td><code>GET /api/visitors/{id}/vlog</code></td><td>N1 :8082</td><td>查 tracking、clips、rendered Vlog。</td><td><span class="state ok">已實作</span></td></tr>
                   <tr><td>Browser</td><td><code>DELETE /api/visitors/{id}</code></td><td>N1 :8082</td><td>刪 Visitor、照片、embedding、tracking、clips、Vlog。</td><td><span class="state ok">已實作</span></td></tr>
                   <tr><td>N1</td><td><code>POST https://&lt;cv75&gt;/device/v1/registrations/capture</code></td><td>CV75 device service</td><td>要求 CV75 擷取指定類型 JPEG。</td><td><span class="state gap">待移植</span></td></tr>
+                  <tr><td>N1</td><td><code>PUT https://&lt;cv75&gt;/device/v1/audio/uplink</code></td><td>CV75 device service</td><td>只控制 PCM 是否送入 RTSA；disable 同時 reset speaker。</td><td><span class="state gap">C++ 完成；HTTP adapter 待移植</span></td></tr>
                   <tr><td>CV75</td><td><code>POST https://&lt;n1&gt;/api/v1/visitors</code></td><td>N1 :8082</td><td>device-key multipart metadata + full_body + portrait。</td><td><span class="state ok">N1 已實作</span></td></tr>
                   <tr><td>N1</td><td><code>GET https://&lt;cv75&gt;/device/v1/health</code></td><td>CV75 device service</td><td>camera、encoder、audio、RTC、RTM、upload queue。</td><td><span class="state gap">待移植</span></td></tr>
                 </tbody>
               </table>
             </div>
-            <div class="truth"><strong>HTTPS route table 已完成：</strong><a href="../web/https_server.js">web/https_server.js</a> 將 token/agent routes 送到 <code>127.0.0.1:8081</code>，將 registration、capture、Visitor、object、Vlog 與 deletion routes 送到 <code>127.0.0.1:8082</code>。</div>
+            <div class="truth"><strong>HTTPS route table 已完成：</strong><a href="../web/https_server.js">web/https_server.js</a> 將 token/agent routes 送到 <code>127.0.0.1:8081</code>，將 registration、capture、conversation、Visitor、object、Vlog 與 deletion routes 送到 <code>127.0.0.1:8082</code>。</div>
             <div class="warning"><strong>憑證：</strong>現有 <code>generate_https_cert.sh</code> 產生 self-signed certificate。若筆電不安裝私有 CA，又不想看到瀏覽器警告，就必須使用真實 DNS hostname 與公開信任的 certificate（可用 DNS-01 簽發，再讓展位 LAN DNS 指向 N1）。對裸 IP 的 self-signed HTTPS 不可能同時做到「零安裝、零警告、被瀏覽器信任」。</div>
 
             <div class="callout-grid" style="margin-top:15px">
@@ -282,7 +284,7 @@ audio_info.data_type = AUDIO_DATA_TYPE_PCM;
 agora_rtc_send_audio_data(connection_id_, pcm, pcm_bytes, &amp;audio_info);</pre></details>
             <div class="warning"><strong>目前 gap：</strong><code>timestamp_ms</code> 參數在 transport 中被忽略；file demo 由 main 的 25 fps／20 ms pacer 控制。CV75 live source 應保留 monotonic capture timestamp，並確認 RTSA SDK frame API 是否需要額外 timestamp metadata。</div>
 
-            <h3 style="margin-top:27px">目前 N1 使用方式</h3>
+            <h3 style="margin-top:27px">檔案模擬器使用方式（不是 CV75 開機流程）</h3>
             <pre>cd /root/vlog/ces-vlog-demo/rtsa
 scripts/install_rtsa_sdk.sh
 scripts/prepare_fixtures.sh
@@ -292,9 +294,10 @@ scripts/start_live_demo.sh
 
 # start_live_demo.sh → run_with_agent.sh
 # 1. POST N1 /token/generate
-# 2. POST N1 /start 建立 ConvoAI worker
+# 2. 為單機 fixture 驗證而 POST N1 /start 建立 ConvoAI worker
 # 3. 啟動 ces_vlog_rtsa_simulator
 # 4. EXIT trap POST /stop</pre>
+            <div class="note"><strong>CV75 target 不使用這個自動 Agent wrapper。</strong>CV75 開機只 join RTC/RTM 並持續送 annotated H.264；ConvoAI 與 PCM uplink 要等 Web 按「Start conversation」後，由 N1 Visitor API 編排。</div>
             <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>設定</th><th>目前值 / 用途</th></tr></thead><tbody><tr><td><code>AGORA_CHANNEL</code></td><td><code>ces-vlog-live</code></td></tr><tr><td><code>AGORA_UID</code></td><td><code>4001</code>，CV75／N1 fallback publisher。</td></tr><tr><td><code>AGORA_RTM_UID</code></td><td>目前同 4001。</td></tr><tr><td><code>AGENT_SERVER_URL</code></td><td>目前 <code>http://127.0.0.1:8081</code>；CV75 target 應透過 N1 HTTPS bootstrap，不保存 App Certificate。</td></tr><tr><td><code>RUN_SECONDS</code></td><td>live demo 預設 86400 秒。</td></tr></tbody></table></div>
           </section>
 
@@ -319,15 +322,15 @@ agora_rtm_subscribe(config_.rtm_channel.c_str());
 agora_rtm_publish(config_.rtm_channel.c_str(),
                   message.data(), message.size(), message_id,
                   RTM_MESSAGE_TYPE_STRING, "ces-vlog-status");</pre></details>
-            <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>RTM event</th><th>已實作 payload</th><th>禁止內容</th></tr></thead><tbody><tr><td><code>device.ready</code></td><td>device_type、rtc_state、schema_version。</td><td rowspan="4">email、display name、JPEG、embedding、完整 transcript、RTC／RTM token。</td></tr><tr><td><code>capture.state</code></td><td>request_id、registration_id、queued／capturing／uploading／stored／failed。</td></tr><tr><td><code>label.state</code></td><td>registration_id、active／cleared。</td></tr><tr><td><code>rtc.token</code></td><td>renewed／renew_failed，不含 token。</td></tr></tbody></table></div>
+            <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>RTM event</th><th>已實作 payload</th><th>禁止內容</th></tr></thead><tbody><tr><td><code>device.ready</code></td><td>device_type、rtc_state、schema_version。</td><td rowspan="5">email、display name、JPEG、embedding、完整 transcript、RTC／RTM token。</td></tr><tr><td><code>capture.state</code></td><td>request_id、registration_id、queued／capturing／uploading／stored／failed。</td></tr><tr><td><code>label.state</code></td><td>registration_id、active／cleared。</td></tr><tr><td><code>conversation.state</code></td><td>conversation_id、active／stopped、audio_uplink；不含 transcript。</td></tr><tr><td><code>rtc.token</code></td><td>renewed／renew_failed，不含 token。</td></tr></tbody></table></div>
             <div class="note"><strong>CV75 integration event schema 已實作。</strong>File simulator 仍可單獨發 transport probe；CV75 orchestration 會發上述狀態。RTM receive 的 JSONL 只記 sender、channel、bytes、type，不把 payload 落盤。</div>
           </section>
 
           <section id="rtsa-sequence">
             <div class="eyebrow">7 · Sequence B</div>
-            <h2>RTSA RTC、RTM 與 ConvoAI 完整啟動時序</h2>
+            <h2>CV75 RTSA 開機與按鍵啟動 ConvoAI 時序</h2>
             <div class="diagram"><svg viewBox="0 0 1250 900" role="img" aria-labelledby="rtsa-title rtsa-desc">
-              <title id="rtsa-title">RTSA RTC RTM and ConvoAI startup sequence</title><desc id="rtsa-desc">CV75 gets tokens from N1, starts the ConvoAI worker, initializes RTSA, joins RTC, logs into RTM, publishes media and receives ConvoAI audio.</desc>
+              <title id="rtsa-title">CV75 RTSA boot and on-demand ConvoAI sequence</title><desc id="rtsa-desc">CV75 gets tokens, joins RTC and RTM, and continuously publishes annotated H264 with its PCM gate closed. N1 starts ConvoAI and opens the gate only after the Web conversation request.</desc>
               <defs><marker id="arrow-rtsa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
               <style>.rtsa-msg{marker-end:url(#arrow-rtsa)}</style>
               <rect class="actor cv" x="25" y="25" width="190" height="50" rx="9"/><text class="name" x="120" y="56" text-anchor="middle">CV75 Service</text>
@@ -338,24 +341,24 @@ agora_rtm_publish(config_.rtm_channel.c_str(),
               <line class="life" x1="120" y1="75" x2="120" y2="860"/><line class="life" x1="365" y1="75" x2="365" y2="860"/><line class="life" x1="610" y1="75" x2="610" y2="860"/><line class="life" x1="855" y1="75" x2="855" y2="860"/><line class="life" x1="1112" y1="75" x2="1112" y2="860"/>
               <text class="phase" x="25" y="112">BOOTSTRAP</text>
               <line class="msg green rtsa-msg" x1="120" y1="145" x2="365" y2="145"/><text x="242" y="136" text-anchor="middle">HTTPS token request · UID 4001</text>
-              <line class="msg green rtsa-msg" x1="365" y1="182" x2="1112" y2="182"/><text x="738" y="173" text-anchor="middle">start voice_assistant worker</text>
-              <line class="msg ret green rtsa-msg" x1="365" y1="219" x2="120" y2="219"/><text class="label" x="242" y="210" text-anchor="middle">app ID + RTC / RTM tokens</text>
+              <line class="msg ret green rtsa-msg" x1="365" y1="182" x2="120" y2="182"/><text class="label" x="242" y="173" text-anchor="middle">app ID + RTC / RTM tokens</text>
+              <line class="msg amber rtsa-msg" x1="120" y1="219" x2="610" y2="219"/><text x="365" y="210" text-anchor="middle">agora_rtc_init + create_connection</text>
               <text class="phase" x="25" y="270">RTC</text>
-              <line class="msg amber rtsa-msg" x1="120" y1="303" x2="610" y2="303"/><text x="365" y="294" text-anchor="middle">agora_rtc_init + create_connection</text>
-              <line class="msg violet rtsa-msg" x1="610" y1="340" x2="855" y2="340"/><text x="732" y="331" text-anchor="middle">join ces-vlog-live / UID 4001</text>
-              <line class="msg ret violet rtsa-msg" x1="855" y1="377" x2="610" y2="377"/><text class="label" x="732" y="368" text-anchor="middle">on_join_channel_success</text>
+              <line class="msg violet rtsa-msg" x1="610" y1="303" x2="855" y2="303"/><text x="732" y="294" text-anchor="middle">join ces-vlog-live / UID 4001</text>
+              <line class="msg ret violet rtsa-msg" x1="855" y1="340" x2="610" y2="340"/><text class="label" x="732" y="331" text-anchor="middle">on_join_channel_success</text>
+              <line class="msg violet rtsa-msg" x1="610" y1="377" x2="855" y2="377"/><text x="732" y="368" text-anchor="middle">annotated H.264 continuous · PCM OFF</text>
               <text class="phase" x="25" y="428">RTM</text>
               <line class="msg violet rtsa-msg" x1="610" y1="461" x2="855" y2="461"/><text x="732" y="452" text-anchor="middle">rtm_login(uid, token)</text>
               <line class="msg ret violet rtsa-msg" x1="855" y1="498" x2="610" y2="498"/><text class="label" x="732" y="489" text-anchor="middle">RTM login event · error 0</text>
               <line class="msg violet rtsa-msg" x1="610" y1="535" x2="855" y2="535"/><text x="732" y="526" text-anchor="middle">rtm_subscribe(channel)</text>
               <line class="msg violet rtsa-msg" x1="610" y1="572" x2="855" y2="572"/><text x="732" y="563" text-anchor="middle">publish ces-vlog-status</text>
-              <text class="phase" x="25" y="623">MEDIA</text>
-              <line class="msg amber rtsa-msg" x1="120" y1="656" x2="610" y2="656"/><text x="365" y="647" text-anchor="middle">H.264 AU + PCM 20 ms</text>
-              <line class="msg violet rtsa-msg" x1="610" y1="693" x2="855" y2="693"/><text x="732" y="684" text-anchor="middle">send_video_data / send_audio_data</text>
-              <line class="msg violet rtsa-msg" x1="855" y1="730" x2="1112" y2="730"/><text x="983" y="721" text-anchor="middle">conversation input</text>
-              <line class="msg ret violet rtsa-msg" x1="1112" y1="767" x2="610" y2="767"/><text class="label" x="861" y="758" text-anchor="middle">decoded remote PCM callback</text>
-              <line class="msg ret amber rtsa-msg" x1="610" y1="804" x2="120" y2="804"/><text class="label" x="365" y="795" text-anchor="middle">enqueue speaker PCM</text>
-              <line class="msg green rtsa-msg" x1="120" y1="841" x2="365" y2="841"/><text x="242" y="832" text-anchor="middle">token renew request when needed</text>
+              <text class="phase" x="25" y="623">WEB START → MEDIA</text>
+              <line class="msg green rtsa-msg" x1="365" y1="656" x2="1112" y2="656"/><text x="738" y="647" text-anchor="middle">POST /start · voice_assistant</text>
+              <line class="msg amber rtsa-msg" x1="365" y1="693" x2="120" y2="693"/><text x="242" y="684" text-anchor="middle">PUT audio/uplink enabled=true</text>
+              <line class="msg amber rtsa-msg" x1="120" y1="730" x2="610" y2="730"/><text x="365" y="721" text-anchor="middle">mic PCM 20 ms (AEC continues always)</text>
+              <line class="msg violet rtsa-msg" x1="610" y1="767" x2="855" y2="767"/><text x="732" y="758" text-anchor="middle">send_audio_data</text>
+              <line class="msg ret violet rtsa-msg" x1="1112" y1="804" x2="610" y2="804"/><text class="label" x="861" y="795" text-anchor="middle">decoded remote PCM callback</text>
+              <line class="msg ret amber rtsa-msg" x1="610" y1="841" x2="120" y2="841"/><text class="label" x="365" y="832" text-anchor="middle">active only → speaker queue</text>
             </svg></div>
           </section>
 
@@ -365,8 +368,8 @@ agora_rtm_publish(config_.rtm_channel.c_str(),
             <div class="grid two">
               <article class="card target"><h3>Video branch A · RTC live</h3><ol><li>CV75 camera 產生 YUV／RGB frame。</li><li>RetinaFace／FaceNet 取得 box 與 label。</li><li>在 frame 疊加 box、label、confidence、timecode。</li><li>H.264 encoder 產生完整 access unit。</li><li>video queue → <code>send_h264()</code> → RTC。</li></ol></article>
               <article class="card target"><h3>Video branch B · Registration</h3><ol><li>同一 camera pipeline 保留未疊字 clean frame。</li><li>收到 capture command 時選擇當下合格 frame。</li><li>分別產生 full-body／portrait JPEG。</li><li>加 capture timestamp／checksum。</li><li>HTTPS multipart 上傳 N1；不離開 RTC。</li></ol></article>
-              <article class="card target"><h3>Audio uplink</h3><ol><li>CV75 mic capture native format。</li><li>AEC／AGC／NS（依 BSP 能力）。</li><li>轉 S16LE、16 kHz、mono。</li><li>每 20 ms 組 640 bytes。</li><li>audio queue → <code>send_pcm16()</code>。</li></ol></article>
-              <article class="card target"><h3>Audio downlink</h3><ol><li>RTSA <code>on_audio_data</code> 收 remote decoded PCM。</li><li>辨識為 ConvoAI runtime UID，不硬編碼 UID。</li><li>copy 到 bounded speaker queue。</li><li>audio output thread 播放。</li><li>實際 playback PCM 作 AEC reference。</li></ol></article>
+              <article class="card target"><h3>Audio uplink</h3><ol><li>CV75 mic 與 AEC／AGC／NS 持續運行。</li><li>轉 S16LE、16 kHz、mono，每 20 ms 640 bytes。</li><li>開機預設 RTSA audio gate 關閉。</li><li>Web Start 後 N1 開 gate，PCM 才進 audio queue。</li><li>sender → <code>send_pcm16()</code>。</li></ol></article>
+              <article class="card target"><h3>Audio downlink</h3><ol><li>RTSA <code>on_audio_data</code> 收 remote decoded PCM。</li><li>只在 active conversation copy 到 bounded speaker queue。</li><li>audio output thread 播放，playback PCM 作 AEC reference。</li><li>Web Stop 時立即清 queue、停 playback/DMA。</li><li><code>reset_speaker()</code> 後 remote PCM 直接丟棄。</li></ol></article>
             </div>
             <div class="warning"><strong>區分 runtime 與硬體：</strong>File simulator 仍用 file pacer；共用 CV75 integration 已將 H.264／mic PCM／ConvoAI PCM／bitrate／IDR callback 接至 <code>Cv75Platform</code>。上板仍必須實作 Ambarella BSP adapter。</div>
 
@@ -395,14 +398,22 @@ void MediaPump::send_video_loop() {
 
 // Audio capture callback: exactly 640 bytes after conversion.
 void Cv75Audio::on_pcm20ms(const uint8_t* pcm640) {
-  audio_queue.push_bounded_copy(pcm640, 640);
+  if (conversation_audio_gate.is_open())
+    audio_queue.push_bounded_copy(pcm640, 640);
 }
 
 // RTSA remote audio callback must enqueue; do not write/flush file here.
 void ConvoAudioSink::on_pcm(const void* data, size_t size, uint32_t uid) {
-  speaker_queue.push_bounded_copy(data, size);
+  if (conversation_audio_gate.is_open())
+    speaker_queue.push_bounded_copy(data, size);
+}
+
+void stop_conversation() {
+  conversation_audio_gate.close();
+  audio_queue.clear();
+  platform.reset_speaker(); // clear queue + stop playback/DMA
 }</pre>
-            <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>RTSA callback</th><th>共用層已實作</th><th>CV75 BSP 要接的實際控制</th></tr></thead><tbody><tr><td><code>on_target_bitrate_changed</code></td><td>轉發 <code>on_target_bitrate()</code>。</td><td><code>enqueue_encoder_bitrate()</code> post 到 encoder control thread，限幅後 set bitrate。</td></tr><tr><td><code>on_key_frame_gen_req</code></td><td>轉發 <code>on_key_frame_requested()</code>。</td><td><code>enqueue_force_idr()</code>；下一個 IDR 重送 SPS／PPS。</td></tr><tr><td><code>on_token_privilege_will_expire</code></td><td>只通知 renewal worker；worker 取 token 後呼叫 <code>agora_rtc_renew_token()</code>。</td><td>實作 <code>N1VisitorClient::fetch_rtc_token()</code>；callback 內不做 HTTPS。</td></tr><tr><td><code>on_audio_data</code></td><td>轉發 <code>on_convoai_pcm()</code>。</td><td><code>enqueue_speaker_pcm()</code> 只 copy 到 bounded speaker queue，並作 AEC reference。</td></tr></tbody></table></div>
+            <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>RTSA callback</th><th>共用層已實作</th><th>CV75 BSP 要接的實際控制</th></tr></thead><tbody><tr><td><code>on_target_bitrate_changed</code></td><td>轉發 <code>on_target_bitrate()</code>。</td><td><code>enqueue_encoder_bitrate()</code> post 到 encoder control thread，限幅後 set bitrate。</td></tr><tr><td><code>on_key_frame_gen_req</code></td><td>轉發 <code>on_key_frame_requested()</code>。</td><td><code>enqueue_force_idr()</code>；下一個 IDR 重送 SPS／PPS。</td></tr><tr><td><code>on_token_privilege_will_expire</code></td><td>只通知 renewal worker；worker 取 token 後呼叫 <code>agora_rtc_renew_token()</code>。</td><td>實作 <code>N1VisitorClient::fetch_rtc_token()</code>；callback 內不做 HTTPS。</td></tr><tr><td><code>on_audio_data</code></td><td>inactive 時丟棄；active 時轉發 <code>on_convoai_pcm()</code>。</td><td><code>enqueue_speaker_pcm()</code> 只 copy 到 bounded queue；<code>reset_speaker()</code> 必須清 queue 並停 playback/DMA。</td></tr></tbody></table></div>
           </section>
 
           <section id="capture-sequence">
@@ -451,9 +462,10 @@ void ConvoAudioSink::on_pcm(const void* data, size_t size, uint32_t uid) {
               <tr><td>Token</td><td><code>app.js:69–85</code></td><td>真的 POST token API。</td><td>保留；N1 TLS gateway 不回 App Certificate。</td></tr>
               <tr><td>RTC join</td><td><code>app.js:124–204</code></td><td>create H.264 client、join、token renew。</td><td>保留。</td></tr>
               <tr><td>Video subscribe</td><td><code>app.js:99–113</code></td><td>只播放 remote UID 4001 video。</td><td>保留。</td></tr>
-              <tr><td>Audio subscribe</td><td><code>app.js:115–120</code></td><td>播放 remote audio；非 4001 視為 ConvoAI 顯示。</td><td>加 remote UID / role mapping，不能只靠「不是 4001」。</td></tr>
+              <tr><td>Audio subscribe</td><td><code>app.js</code></td><td>不訂閱/播放 CV75 mic track；ConvoAI remote track 只在 active conversation 播放，Stop 立即停 Web playback。</td><td><span class="state ok">已實作 gate</span></td></tr>
               <tr><td>訪客 submit</td><td><code>app.js</code> registration handler</td><td>POST registration/consent，保存 reg/token 至 tab session。</td><td><span class="state ok">已完成</span></td></tr>
               <tr><td>拍照</td><td><code>app.js</code> capture handler</td><td>CV75 accepted 時 poll N1 等 <code>stored</code>，不做 canvas capture；無 CV75 時才擷取 RTC frame 模擬。</td><td><span class="state ok">雙模式已完成</span></td></tr>
+              <tr><td>開始/結束對話</td><td><code>#conversation-toggle</code> + <code>app.js</code></td><td>POST 啟動 Agent 後開 CV75 RTSA PCM gate；DELETE 關 gate/reset speaker 後停 Agent；pagehide 會嘗試 stop。</td><td><span class="state ok">已實作</span></td></tr>
               <tr><td>刪除</td><td><code>app.js</code> Vlog handler</td><td>DELETE Visitor API；只有 job completed 才顯示刪除完成。</td><td><span class="state ok">已完成</span></td></tr>
             </tbody></table></div>
             <div class="truth"><strong>重要：</strong>HTML face box 只在 <code>browser_simulation</code> 顯示。N1 收到 CV75 <code>accepted</code> 後，Web 會隱藏 DOM overlay；此時 remote track 必須直接帶有 CV75 encode 前 burn-in 的 box／label。</div>
@@ -485,6 +497,20 @@ async function requestCapture(registrationId, captureTypes) {
   }).then(assertJsonOk);
 }
 
+async function startConversation(registrationId, deletionToken) {
+  return fetch(`/api/registrations/${registrationId}/conversation`, {
+    method: "POST",
+    headers: { "X-Deletion-Token": deletionToken }
+  }).then(assertJsonOk); // N1 starts Agent, then opens CV75 RTSA audio gate
+}
+
+async function stopConversation(registrationId, deletionToken) {
+  return fetch(`/api/registrations/${registrationId}/conversation`, {
+    method: "DELETE",
+    headers: { "X-Deletion-Token": deletionToken }
+  }).then(assertJsonOk); // close gate + reset speaker, then stop Agent
+}
+
 async function deleteVisitor(visitorId, deletionToken) {
   return fetch(`/api/visitors/${visitorId}`, {
     method: "DELETE",
@@ -510,10 +536,10 @@ async function deleteVisitor(visitorId, deletionToken) {
               <line class="msg blue web-msg" x1="125" y1="145" x2="375" y2="145"/><text x="250" y="136" text-anchor="middle">POST /api/token/generate</text>
               <line class="msg ret green web-msg" x1="375" y1="182" x2="125" y2="182"/><text class="label" x="250" y="173" text-anchor="middle">appId + subscriber token</text>
               <line class="msg violet web-msg" x1="125" y1="219" x2="625" y2="219"/><text x="375" y="210" text-anchor="middle">Agora Web SDK join(channel, webUid)</text>
-              <line class="msg violet web-msg" x1="875" y1="256" x2="625" y2="256"/><text x="750" y="247" text-anchor="middle">publish H.264 + audio</text>
+              <line class="msg violet web-msg" x1="875" y1="256" x2="625" y2="256"/><text x="750" y="247" text-anchor="middle">publish H.264 continuously · PCM gated</text>
               <line class="msg ret violet web-msg" x1="625" y1="293" x2="125" y2="293"/><text class="label" x="375" y="284" text-anchor="middle">user-published UID 4001</text>
-              <line class="msg violet web-msg" x1="125" y1="330" x2="625" y2="330"/><text x="375" y="321" text-anchor="middle">subscribe(video / audio)</text>
-              <line class="msg ret violet web-msg" x1="625" y1="367" x2="125" y2="367"/><text class="label" x="375" y="358" text-anchor="middle">videoTrack.play / audioTrack.play</text>
+              <line class="msg violet web-msg" x1="125" y1="330" x2="625" y2="330"/><text x="375" y="321" text-anchor="middle">UID 4001 video + ConvoAI remote audio</text>
+              <line class="msg ret violet web-msg" x1="625" y1="367" x2="125" y2="367"/><text class="label" x="375" y="358" text-anchor="middle">never play CV75 mic audio</text>
               <text class="phase" x="30" y="418">REGISTRATION REST · INDEPENDENT OF RTC</text>
               <line class="msg blue web-msg" x1="125" y1="451" x2="375" y2="451"/><text x="250" y="442" text-anchor="middle">POST /api/registrations</text>
               <line class="msg green web-msg" x1="375" y1="488" x2="1120" y2="488"/><text x="748" y="479" text-anchor="middle">persist registration + consent</text>
@@ -565,15 +591,17 @@ async function deleteVisitor(visitorId, deletionToken) {
               <li><div><strong>N1 開機</strong><span>TLS gateway、token／agent service、registration／Visitor service、Vlog service、storage database 啟動。</span></div></li>
               <li><div><strong>CV75 開機</strong><span>Camera、face pipeline、H.264 encoder、mic、speaker、device HTTPS service 啟動。</span></div></li>
               <li><div><strong>CV75 bootstrap</strong><span>透過 N1 HTTPS 取得 App ID 與短效 RTC／RTM token；App Certificate 永遠留在 N1。</span></div></li>
-              <li><div><strong>ConvoAI worker</strong><span>N1 建立 voice_assistant worker；worker runtime ID／remote UID 寫 metadata log，不硬編碼。</span></div></li>
+              <li><div><strong>ConvoAI idle</strong><span>開機不建立 Agent；CV75 RTSA audio gate 預設關閉，mic/AEC 仍持續運行。</span></div></li>
               <li><div><strong>RTSA RTC join</strong><span>CV75 以 UID 4001 加入 <code>ces-vlog-live</code>，auto subscribe audio 以接收 ConvoAI PCM。</span></div></li>
               <li><div><strong>RTSA RTM ready</strong><span>同一 RTSA SDK lifecycle login、subscribe channel，publish device.ready metadata。</span></div></li>
               <li><div><strong>即時視頻</strong><span>Camera clean frame → face detection／label → overlay → H.264 AU → queue → <code>agora_rtc_send_video_data</code>。</span></div></li>
-              <li><div><strong>即時音訊</strong><span>Mic → AEC／AGC → 16 kHz mono 20 ms PCM → queue → <code>agora_rtc_send_audio_data</code>。</span></div></li>
-              <li><div><strong>ConvoAI 回覆</strong><span>RTSA <code>on_audio_data</code> → speaker queue → CV75 speaker；playback PCM 餵 AEC reference。</span></div></li>
+              <li><div><strong>即時音訊</strong><span>Mic → AEC／AGC → 16 kHz mono 20 ms PCM；gate 關時丟棄，active 時才 queue → <code>agora_rtc_send_audio_data</code>。</span></div></li>
+              <li><div><strong>ConvoAI 回覆</strong><span>active 時 RTSA <code>on_audio_data</code> → speaker queue；Stop 時 <code>reset_speaker()</code> 清 queue、停 playback/DMA。</span></div></li>
               <li><div><strong>Browser 開 Web</strong><span>從 N1 HTTPS 取得 HTML、CSS、app.js 與本地 Agora Web SDK。</span></div></li>
               <li><div><strong>Browser RTC join</strong><span>POST same-origin token API，建立 H.264 Web client，join 相同 channel，訂閱 UID 4001。</span></div></li>
               <li><div><strong>訪客填表</strong><span>Web POST N1 registration API；N1 保存 consent snapshot 並回 registration ID。</span></div></li>
+              <li><div><strong>訪客按開始對話</strong><span>Web POST conversation；N1 先啟動 ConvoAI Agent，記錄 Agent/request ID，再開 CV75 RTSA audio gate。</span></div></li>
+              <li><div><strong>訪客按結束對話</strong><span>N1 先關 gate；CV75 丟 audio queue 並 reset speaker；之後 N1 停 Agent。若 CV75 control 未確認成功，Web 保留 End 供重試，不能誤啟動第二個 session。</span></div></li>
               <li><div><strong>訪客按拍照</strong><span>Web POST N1 capture API；Web 不使用筆電 camera，也不直接呼叫 CV75。</span></div></li>
               <li><div><strong>N1 命令 CV75</strong><span>N1 server-to-server HTTPS 請求 CV75 擷取 full-body／portrait。</span></div></li>
               <li><div><strong>CV75 擷取</strong><span>從 clean camera branch 選 frame、JPEG encode；RTC video／audio／ConvoAI 不重啟。</span></div></li>
@@ -590,12 +618,12 @@ async function deleteVisitor(visitorId, deletionToken) {
             <div class="eyebrow">14 · Implementation status</div>
             <h2>已完成項目與仍需 CV75 移植的代碼</h2>
             <div class="table-wrap"><table><thead><tr><th>檔案 / 新模組</th><th>需要做什麼</th><th>驗收輸出</th></tr></thead><tbody>
-              <tr><td><code>web/assets/app.js</code></td><td>已新增 registration、CV75 capture state polling、simulation-only RTC frame capture、loadVlog、deleteVisitor；已移除假 success。</td><td><span class="state ok">已實作並經 N1 gateway smoke test</span></td></tr>
+              <tr><td><code>web/assets/app.js</code></td><td>registration、capture polling、conversation start/stop、ConvoAI playback gate、loadVlog、deleteVisitor。</td><td><span class="state ok">已實作並有 API contract test</span></td></tr>
               <tr><td><code>web/https_server.js</code> / <code>local_demo_server.js</code></td><td>token／agent → :8081；registration／Visitor／Vlog → :8082。</td><td><span class="state ok">已實作</span></td></tr>
-              <tr><td><code>n1-service/</code></td><td>REST、SQLite schema、atomic storage、CV75 upload、idempotency、delete job、Vlog status。</td><td><span class="state ok">已實作並部署 N1</span></td></tr>
+              <tr><td><code>n1-service/</code></td><td>REST、SQLite v2 conversation session、ConvoAI Agent lifecycle、CV75 audio gate rollback、atomic storage、delete/Vlog。</td><td><span class="state ok">已實作；最新版待同步 N1</span></td></tr>
               <tr><td><code>rtsa/include/simulator/transport.h</code></td><td>注入 AudioSink、EncoderControl、TokenRenewalNotifier；定義 callback thread contract。</td><td>transport 不直接寫 speaker／encoder／HTTP。</td></tr>
               <tr><td><code>rtsa/src/rtsa_lite_transport.cpp</code></td><td>ConvoAI PCM observer；bitrate／IDR callback post control；token expiry 由 worker 呼叫 renew API；保留 metadata logs。</td><td>CV75 speaker、弱網、token renewal 通過。</td></tr>
-              <tr><td><code>rtsa/platform/cv75/</code></td><td>OpenAPI、platform interface、capture worker、RTC/RTM glue 已完成；CV75 只補 camera、TPU/overlay、encoder、JPEG、mic、speaker、AEC 與 HTTP thin adapters。</td><td><span class="state gap">Contract 完成；BSP 待移植</span></td></tr>
+              <tr><td><code>rtsa/platform/cv75/</code></td><td>OpenAPI、capture worker、RTC/RTM glue、default-off PCM gate、expiry watchdog、speaker reset contract 已完成；CV75 補 BSP/HTTP adapters。</td><td><span class="state gap">Contract 完成；BSP 待移植</span></td></tr>
               <tr><td><code>rtsa/src/main.cpp</code></td><td>保留 file demo；另建 <code>cv75_main.cpp</code> 或 source factory，hardware callback + bounded queue 取代 file pacer。</td><td>N1 file baseline 與 CV75 runtime 可分別建置。</td></tr>
             </tbody></table></div>
           </section>
@@ -605,7 +633,7 @@ async function deleteVisitor(visitorId, deletionToken) {
             <h2>完整鏈路最少要通過這些案例</h2>
             <div class="grid two">
               <article class="card"><h3>HTTPS / storage</h3><ul class="checklist todo"><li>Browser 所有 REST 都是 same-origin HTTPS。</li><li>相同 registration ID 重試不重複建立 visitor。</li><li>兩張 JPEG checksum 與檔案實際存在。</li><li>HTTP 201 前 SQLite 與檔案均已 commit。</li><li>DELETE 後 API、檔案與 Vlog 均不可再取得。</li></ul></article>
-              <article class="card"><h3>RTC / RTM / media</h3><ul class="checklist todo"><li>CV75 開機自動以 UID 4001 publish。</li><li>Web 真正顯示 CV75 annotated H.264。</li><li>Mic → ConvoAI → speaker 可連續對話。</li><li>RTM 雙向、payload 不落工程 log。</li><li>拍照、upload、N1 暫離線均不讓 RTC leave。</li></ul></article>
+              <article class="card"><h3>RTC / RTM / media</h3><ul class="checklist todo"><li>CV75 開機自動以 UID 4001 publish H.264。</li><li>未按 Start 時 mic/AEC 運行但 RTC audio send=0。</li><li>Start 後 Mic → ConvoAI → speaker 可連續對話。</li><li>Stop 後 sender/speaker queue=0、playback/DMA 停止。</li><li>expiry 到時即使 Browser 不在也自動關 gate。</li><li>RTM payload 不落工程 log。</li></ul></article>
               <article class="card"><h3>Encoder control</h3><ul class="checklist todo"><li>target bitrate callback 真正改 encoder。</li><li>key-frame request 後產生 IDR + SPS/PPS。</li><li>queue overflow 有 counter 且不無限增長。</li><li>capture timestamp 單調，A/V pacing 穩定。</li></ul></article>
               <article class="card"><h3>Observability</h3><ul class="checklist todo"><li>RTC UID、RTM UID、ConvoAI remote UID 有 log。</li><li>registration ID ↔ visitor ID ↔ storage paths 可追。</li><li>log 不含 token、email、姓名、JPEG、RTM payload。</li><li>4 小時 soak 無 memory／FD 持續成長。</li></ul></article>
             </div>

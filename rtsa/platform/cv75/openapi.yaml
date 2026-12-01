@@ -114,6 +114,42 @@ paths:
           description: Label removed from TPU/overlay state.
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /device/v1/audio/uplink:
+    get:
+      operationId: getAudioUplink
+      description: >-
+        Returns the RTSA PCM publication gate. The hardware microphone and AEC
+        pipeline remain running even when enabled is false.
+      responses:
+        "200":
+          description: Current RTSA audio uplink gate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AudioUplinkState"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      operationId: setAudioUplink
+      description: >-
+        Enables or disables mic PCM publication to RTSA. Disabling also clears
+        the speaker queue, stops current playback and rejects remote PCM until
+        a new conversation is enabled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AudioUplinkCommand"
+      responses:
+        "204":
+          description: Audio gate applied and speaker reset completed when disabled.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: RTSA runtime is not ready.
 components:
   securitySchemes:
     deviceControl:
@@ -194,6 +230,36 @@ components:
               type: string
               format: uri
               description: N1 POST /api/v1/visitors endpoint.
+    AudioUplinkCommand:
+      type: object
+      additionalProperties: false
+      required: [schema_version, conversation_id, enabled, expires_at_ms]
+      properties:
+        schema_version:
+          type: integer
+          enum: [1]
+        conversation_id:
+          type: string
+          pattern: ^conv_
+        enabled:
+          type: boolean
+        expires_at_ms:
+          type: integer
+          format: int64
+          description: >-
+            Required future epoch milliseconds when enabled. Must be zero when
+            disabled. CV75 closes the gate automatically at expiry.
+    AudioUplinkState:
+      type: object
+      required: [conversation_id, enabled, expires_at_ms]
+      properties:
+        conversation_id:
+          type: string
+        enabled:
+          type: boolean
+        expires_at_ms:
+          type: integer
+          format: int64
     AcceptedJob:
       type: object
       required: [request_id, state]
@@ -233,6 +299,8 @@ components:
         - audio_queue_depth
         - video_frames_dropped
         - audio_frames_dropped
+        - audio_frames_gated
+        - audio_uplink_enabled
       properties:
         camera:
           type: string
@@ -272,3 +340,9 @@ components:
           type: integer
           format: int64
           minimum: 0
+        audio_frames_gated:
+          type: integer
+          format: int64
+          minimum: 0
+        audio_uplink_enabled:
+          type: boolean

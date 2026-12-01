@@ -57,6 +57,11 @@
     let publisherVideoActive = false;
     let visitorSession = readVisitorSession();
     let nativeCv75Pipeline = false;
+    let conversationActive = false;
+    let conversationPlaybackEnabled = false;
+    let conversationPending = false;
+    let conversationPendingAction = "";
+    const conversationAudioTracks = new Map();
 
     const liveView = document.querySelector("#live-view");
     const connectPanel = document.querySelector("#rtc-connect-panel");
@@ -69,6 +74,40 @@
     const publisherHealth = document.querySelector("#publisher-health");
     const convoStatus = document.querySelector("#convo-status");
     const convoCopy = document.querySelector("#convo-copy");
+    const convoStrip = document.querySelector(".convo-strip");
+    const conversationButton = document.querySelector("#conversation-toggle");
+
+    const setConversationUi = (state, detail = "") => {
+      conversationActive = state === "active";
+      convoStrip?.classList.toggle("conversation-active", conversationActive);
+      conversationButton?.classList.toggle("active", conversationActive);
+      if (conversationButton) {
+        conversationButton.textContent = conversationPending
+          ? (conversationPendingAction === "stop" ? "Ending…" : "Starting…")
+          : (conversationActive ? "End conversation" : (visitorSession?.registrationId ? "Start conversation" : "Register to start"));
+        conversationButton.disabled = conversationPending || !visitorSession?.registrationId;
+      }
+      if (convoStatus) {
+        convoStatus.textContent = conversationActive
+          ? "CONVOAI · RTSA MIC UPLINK ON"
+          : "CONVOAI · MIC UPLINK OFF";
+      }
+      if (convoCopy) {
+        convoCopy.textContent = detail || (conversationActive
+          ? "CV75 is sending 20 ms PCM frames to ConvoAI. Press End conversation to stop uplink and reset the speaker."
+          : "CV75 microphone/AEC remains running locally; PCM is not published to RTSA.");
+      }
+    };
+
+    const stopConversationAudioPlayback = () => {
+      conversationAudioTracks.forEach((track) => track?.stop?.());
+    };
+
+    const playConversationAudio = () => {
+      if (!conversationActive || !conversationPlaybackEnabled) return;
+      window.AgoraRTC?.resumeAudioContext?.();
+      conversationAudioTracks.forEach((track) => track?.play?.());
+    };
 
     const setHealth = (node, good, label) => {
       if (!node) return;
@@ -127,6 +166,9 @@
     const subscribeToPublishedTrack = async (user, mediaType) => {
       const remoteUid = Number(user.uid);
       if (mediaType === "video" && remoteUid !== RTSA_STREAM.publisherUid) return;
+      // The Web page never plays the CV75 microphone publisher. It only plays
+      // a ConvoAI remote track while a user-controlled conversation is active.
+      if (mediaType === "audio" && remoteUid === RTSA_STREAM.publisherUid) return;
 
       await rtcClient.subscribe(user, mediaType);
       if (mediaType === "video" && user.videoTrack) {
@@ -141,10 +183,10 @@
       }
 
       if (mediaType === "audio" && user.audioTrack) {
-        user.audioTrack.play();
-        if (remoteUid !== RTSA_STREAM.publisherUid) {
-          if (convoStatus) convoStatus.textContent = "CONVOAI · AUDIO RECEIVING";
-          if (convoCopy) convoCopy.textContent = `Remote ConvoAI audio UID ${remoteUid} is playing.`;
+        conversationAudioTracks.set(remoteUid, user.audioTrack);
+        if (conversationActive && conversationPlaybackEnabled) {
+          user.audioTrack.play();
+          if (convoCopy) convoCopy.textContent = `ConvoAI audio UID ${remoteUid} is playing. End conversation resets CV75 speaker playback.`;
         }
       }
     };
@@ -195,9 +237,15 @@
         });
         rtcClient.on("user-unpublished", (user, mediaType) => {
           if (Number(user.uid) === RTSA_STREAM.publisherUid && mediaType === "video") markPublisherWaiting();
+          if (mediaType === "audio") {
+            conversationAudioTracks.get(Number(user.uid))?.stop?.();
+            conversationAudioTracks.delete(Number(user.uid));
+          }
         });
         rtcClient.on("user-left", (user) => {
           if (Number(user.uid) === RTSA_STREAM.publisherUid) markPublisherWaiting();
+          conversationAudioTracks.get(Number(user.uid))?.stop?.();
+          conversationAudioTracks.delete(Number(user.uid));
         });
         rtcClient.on("network-quality", (quality) => {
           const labels = ["Unknown", "Excellent", "Good", "Fair", "Poor", "Bad", "Disconnected"];
@@ -217,7 +265,7 @@
         rtcJoined = true;
         setHealth(rtcHealth, true, "RTC CONNECTED");
         if (!publisherVideoActive) markPublisherWaiting();
-        if (connectButton) connectButton.textContent = "Enable RTC audio";
+        if (connectButton) connectButton.textContent = "Live stream connected";
       } catch (error) {
         showRtcStatus("Unable to connect to RTSA stream", error.message, "error");
         setHealth(rtcHealth, false, "RTC ERROR");
@@ -257,6 +305,67 @@
     const authHeaders = (extra = {}) => ({
       ...extra,
       "X-Deletion-Token": visitorSession?.deletionToken || "",
+    });
+
+    const syncConversationState = async () => {
+      if (!visitorSession?.registrationId || !visitorSession?.deletionToken) {
+        setConversationUi("idle");
+        return;
+      }
+      try {
+        const current = await apiRequest(
+          `/api/registrations/${visitorSession.registrationId}/conversation`,
+          { headers: authHeaders() },
+        );
+        visitorSession.conversationId = current.conversation_id || null;
+        visitorSession.conversationActive = current.state === "active" && current.audio_uplink_enabled === true;
+        conversationPlaybackEnabled = visitorSession.conversationActive;
+        saveVisitorSession(visitorSession);
+        setConversationUi(visitorSession.conversationActive ? "active" : "idle");
+        if (visitorSession.conversationActive) playConversationAudio();
+      } catch (error) {
+        setConversationUi("idle", `Unable to read conversation state: ${error.message}`);
+      }
+    };
+
+    conversationButton?.addEventListener("click", async () => {
+      if (conversationPending || !visitorSession?.registrationId) return;
+      const wasActive = conversationActive;
+      conversationPending = true;
+      conversationPendingAction = wasActive ? "stop" : "start";
+      if (wasActive) {
+        conversationActive = false;
+        conversationPlaybackEnabled = false;
+        stopConversationAudioPlayback();
+      }
+      setConversationUi("idle", wasActive
+        ? "Closing CV75 RTSA uplink and resetting speaker…"
+        : "Starting ConvoAI, then opening the CV75 RTSA audio gate…");
+      try {
+        const result = await apiRequest(
+          `/api/registrations/${visitorSession.registrationId}/conversation`,
+          { method: wasActive ? "DELETE" : "POST", headers: authHeaders() },
+        );
+        visitorSession.conversationId = result.conversation_id || null;
+        visitorSession.conversationActive = result.state === "active" && result.audio_uplink_enabled === true;
+        conversationPlaybackEnabled = visitorSession.conversationActive;
+        visitorSession.updatedAtMs = Date.now();
+        saveVisitorSession(visitorSession);
+        conversationPending = false;
+        conversationPendingAction = "";
+        setConversationUi(visitorSession.conversationActive ? "active" : "idle");
+        if (visitorSession.conversationActive) playConversationAudio();
+        else stopConversationAudioPlayback();
+      } catch (error) {
+        conversationPending = false;
+        conversationPendingAction = "";
+        // If End was not confirmed, keep the control in its conservative
+        // active state so the next click retries DELETE instead of starting a
+        // second conversation. Browser audio remains stopped.
+        setConversationUi(wasActive ? "active" : "idle", wasActive
+          ? `End was not confirmed: ${error.message}. Press End conversation to retry; CV75 expiry remains the final safety net.`
+          : `Conversation control failed: ${error.message}`);
+      }
     });
 
     const captureRtcFrame = async () => {
@@ -347,8 +456,11 @@
           deletionToken: result.deletion_token,
           displayName,
           updatedAtMs: Date.now(),
+          conversationId: null,
+          conversationActive: false,
         };
         saveVisitorSession(visitorSession);
+        setConversationUi("idle");
         setFormStatus(`Registration ${result.registration_id} saved.`);
         showPanel("capture");
       } catch (error) {
@@ -444,7 +556,18 @@
       }
     });
 
-    document.querySelector("#new-visitor")?.addEventListener("click", () => {
+    document.querySelector("#new-visitor")?.addEventListener("click", async () => {
+      if (conversationActive && visitorSession?.registrationId) {
+        stopConversationAudioPlayback();
+        try {
+          await apiRequest(`/api/registrations/${visitorSession.registrationId}/conversation`, {
+            method: "DELETE",
+            headers: authHeaders(),
+          });
+        } catch {
+          // CV75 has an expiry watchdog; the UI still clears the local session.
+        }
+      }
       bodyCaptured = false;
       portraitCaptured = false;
       document.querySelectorAll(".capture-slot").forEach((slot) => slot.classList.remove("captured"));
@@ -455,11 +578,29 @@
       liveView?.classList.remove("cv75-native-label");
       nativeCv75Pipeline = false;
       visitorSession = null;
+      conversationActive = false;
+      conversationPlaybackEnabled = false;
+      conversationPending = false;
+      conversationPendingAction = "";
+      stopConversationAudioPlayback();
       window.sessionStorage.removeItem(VISITOR_SESSION_KEY);
       document.querySelector("#visitor-form")?.reset();
       setFormStatus("");
+      setConversationUi("idle");
       showPanel("register");
     });
+
+    window.addEventListener("pagehide", () => {
+      if (!conversationActive || !visitorSession?.registrationId) return;
+      stopConversationAudioPlayback();
+      fetch(`/api/registrations/${visitorSession.registrationId}/conversation`, {
+        method: "DELETE",
+        headers: authHeaders(),
+        keepalive: true,
+      }).catch(() => {});
+    });
+
+    syncConversationState();
   }
 
   if (page === "vlog") {

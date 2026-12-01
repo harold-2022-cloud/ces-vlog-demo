@@ -10,9 +10,10 @@
 
 CV75 移植入口位於 `platform/cv75/`：
 
-- `openapi.yaml`：N1 → CV75 capture／health／label REST contract；
+- `openapi.yaml`：N1 → CV75 capture／health／label／RTSA audio gate REST contract；
 - `include/ces_vlog/cv75_integration.h`：CV75 BSP 與 N1 client interface；
-- `src/cv75_integration.cpp`：camera/audio → RTC、ConvoAI → speaker、capture queue、RTM state；
+- `src/cv75_integration.cpp`：camera/audio → RTC、default-off PCM gate、ConvoAI → speaker、
+  speaker reset/expiry watchdog、capture queue、RTM state；
 - `test.sh`：不依賴 BSP 或 RTSA library 的 integration contract test。
 
 ## Build and validate

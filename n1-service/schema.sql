@@ -135,6 +135,29 @@ CREATE UNIQUE INDEX IF NOT EXISTS capture_one_active_kind
   ON capture_requests(registration_id, capture_kind)
   WHERE is_active = 1;
 
+CREATE TABLE IF NOT EXISTS conversation_sessions (
+  conversation_id TEXT PRIMARY KEY,
+  registration_id TEXT NOT NULL REFERENCES registrations(registration_id) ON DELETE CASCADE,
+  rtc_channel TEXT NOT NULL,
+  cv75_rtc_uid TEXT NOT NULL,
+  graph_name TEXT NOT NULL,
+  agent_request_id TEXT NOT NULL UNIQUE,
+  agent_id TEXT,
+  state TEXT NOT NULL CHECK (state IN ('starting', 'active', 'stopping', 'stopped', 'failed')),
+  audio_uplink_enabled INTEGER NOT NULL DEFAULT 0 CHECK (audio_uplink_enabled IN (0, 1)),
+  started_at_ms INTEGER NOT NULL,
+  expires_at_ms INTEGER NOT NULL,
+  stopped_at_ms INTEGER,
+  failure_code TEXT,
+  failure_detail TEXT,
+  created_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS conversation_one_open_registration
+  ON conversation_sessions(registration_id)
+  WHERE state IN ('starting', 'active', 'stopping');
+
 CREATE TABLE IF NOT EXISTS embeddings (
   embedding_id TEXT PRIMARY KEY,
   visitor_id TEXT NOT NULL REFERENCES visitors(visitor_id) ON DELETE CASCADE,
@@ -252,6 +275,7 @@ CREATE INDEX IF NOT EXISTS registrations_state_idx ON registrations(state, updat
 CREATE INDEX IF NOT EXISTS visitors_state_idx ON visitors(state, updated_at_ms);
 CREATE INDEX IF NOT EXISTS media_objects_visitor_idx ON media_objects(visitor_id, object_kind, state);
 CREATE INDEX IF NOT EXISTS captures_registration_idx ON capture_requests(registration_id, state);
+CREATE INDEX IF NOT EXISTS conversations_registration_idx ON conversation_sessions(registration_id, started_at_ms);
 CREATE INDEX IF NOT EXISTS tracking_visitor_time_idx ON tracking_events(visitor_id, started_at_ms);
 CREATE INDEX IF NOT EXISTS clips_visitor_state_idx ON clips(visitor_id, state);
 CREATE INDEX IF NOT EXISTS vlogs_visitor_state_idx ON vlogs(visitor_id, state);
@@ -260,5 +284,8 @@ CREATE INDEX IF NOT EXISTS audit_events_created_idx ON audit_events(created_at_m
 
 INSERT OR IGNORE INTO schema_migrations(version, name, applied_at_ms)
 VALUES (1, 'initial visitor and vlog data model', CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+
+INSERT OR IGNORE INTO schema_migrations(version, name, applied_at_ms)
+VALUES (2, 'conversation session and cv75 audio gate', CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 
 COMMIT;

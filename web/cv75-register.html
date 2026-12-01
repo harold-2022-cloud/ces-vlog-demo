@@ -42,13 +42,14 @@
           <div class="rtc-connect-panel" id="rtc-connect-panel">
             <strong id="rtc-status-title">Connecting to RTSA stream</strong>
             <span id="rtc-status-detail">Channel ces-vlog-live · publisher UID 4001</span>
-            <button id="connect-rtc" type="button">Connect / enable audio</button>
+            <button id="connect-rtc" type="button">Connect live stream</button>
           </div>
           <div class="stream-meta"><span id="stream-format">352 × 288 · H.264 · 25 fps</span><span id="network-status">RTC not connected</span></div>
         </div>
         <div class="convo-strip">
           <div class="agent-orb"><span></span><span></span><span></span></div>
-          <div><small id="convo-status">CONVOAI · WAITING FOR RTC</small><p id="convo-copy">Connect to the live channel to receive RTSA audio and the ConvoAI reply.</p></div>
+          <div class="conversation-copy"><small id="convo-status">CONVOAI · MIC UPLINK OFF</small><p id="convo-copy">Register first, then press Start conversation. The CV75 microphone remains running locally but RTSA sends no PCM.</p></div>
+          <button class="conversation-button" id="conversation-toggle" type="button" disabled>Register to start</button>
         </div>
       </section>
 

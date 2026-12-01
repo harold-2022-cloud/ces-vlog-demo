@@ -158,6 +158,8 @@ a { color: inherit; text-decoration: none; }
 .convo-strip { min-height: 72px; padding: 13px 16px; display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--border); }
 .convo-strip small { color: var(--blue); font-weight: 800; letter-spacing: .07em; }
 .convo-strip p { margin: 3px 0 0; color: #d7dce2; }
+.conversation-copy{min-width:0;flex:1}.conversation-button{min-height:40px;padding:0 16px;border:1px solid rgba(22,140,255,.5);border-radius:9px;color:white;background:var(--blue);font-weight:800;white-space:nowrap;cursor:pointer}.conversation-button.active{border-color:rgba(239,91,97,.55);color:#ffb2b5;background:var(--red-soft)}.conversation-button:disabled{cursor:not-allowed;opacity:.48}
+.convo-strip.conversation-active{background:linear-gradient(90deg,rgba(22,140,255,.08),rgba(35,201,139,.08))}.convo-strip.conversation-active .agent-orb{border-color:rgba(35,201,139,.65);background:var(--green-soft)}.convo-strip.conversation-active .agent-orb span{background:var(--green)}
 .agent-orb { width: 42px; height: 42px; border-radius: 50%; display: flex; align-items: center; justify-content: center; gap: 3px; background: var(--blue-soft); border: 1px solid rgba(22,140,255,.4); }
 .agent-orb span { width: 3px; border-radius: 3px; background: var(--blue); animation: pulse 1s ease-in-out infinite; }
 .agent-orb span:nth-child(1) { height: 9px; }.agent-orb span:nth-child(2) { height: 18px; animation-delay: .15s; }.agent-orb span:nth-child(3) { height: 12px; animation-delay: .3s; }

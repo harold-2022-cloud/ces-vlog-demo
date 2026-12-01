@@ -56,6 +56,12 @@ class ApiError(Exception):
         self.message = message
 
 
+class ControlPlaneError(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 def now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -104,14 +110,27 @@ class VisitorService:
         cv75_capture_url: str = "",
         cv75_bearer_token: str = "",
         n1_public_base_url: str = "",
+        cv75_audio_uplink_url: str = "",
+        convoai_api_url: str = "http://127.0.0.1:8081",
+        rtc_channel: str = "ces-vlog-live",
+        cv75_rtc_uid: str = "4001",
+        convoai_graph_name: str = "voice_assistant",
+        conversation_timeout_seconds: int = 600,
     ) -> None:
         self.data_root = data_root.resolve()
         self.schema_path = schema_path.resolve()
         self.cv75_capture_url = cv75_capture_url.strip()
         self.cv75_bearer_token = cv75_bearer_token
         self.n1_public_base_url = n1_public_base_url.rstrip("/")
+        self.cv75_audio_uplink_url = cv75_audio_uplink_url.strip()
+        self.convoai_api_url = convoai_api_url.rstrip("/")
+        self.rtc_channel = rtc_channel
+        self.cv75_rtc_uid = cv75_rtc_uid
+        self.convoai_graph_name = convoai_graph_name
+        self.conversation_timeout_seconds = max(30, min(conversation_timeout_seconds, 3600))
         self.db_path = self.data_root / "db" / "ces_vlog.sqlite3"
         self._log_lock = threading.Lock()
+        self._conversation_lock = threading.Lock()
         self._create_layout()
         self.master_secret = self._load_or_create_secret("service_secret", 32)
         self.device_key = self._load_or_create_secret("device_key", 32).hex()
@@ -496,6 +515,326 @@ class VisitorService:
         except (urllib.error.URLError, TimeoutError) as error:
             self.log_event("cv75.capture_notify_failed", registration_id=registration_id, error_type=type(error).__name__)
             return {"state": "unavailable", "detail": "CV75 capture command was not accepted"}
+
+    def _request_control_json(
+        self,
+        method: str,
+        url: str,
+        payload: Dict[str, Any],
+        headers: Optional[Dict[str, str]] = None,
+        expected_statuses: Sequence[int] = (HTTPStatus.OK,),
+        timeout: int = 15,
+    ) -> Dict[str, Any]:
+        request_headers = {"Content-Type": "application/json", **(headers or {})}
+        request = urllib.request.Request(
+            url,
+            data=canonical_json(payload),
+            headers=request_headers,
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                raw = response.read(MAX_JSON_BYTES)
+                if response.status not in expected_statuses:
+                    raise ControlPlaneError(f"unexpected_http_{response.status}")
+        except urllib.error.HTTPError as error:
+            raise ControlPlaneError(f"http_{error.code}") from error
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise ControlPlaneError(type(error).__name__) from error
+        if not raw:
+            return {}
+        try:
+            value = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise ControlPlaneError("invalid_json_response") from error
+        if not isinstance(value, dict):
+            raise ControlPlaneError("invalid_json_response")
+        if "code" in value and str(value["code"]) != "0":
+            raise ControlPlaneError("upstream_rejected")
+        return value
+
+    @staticmethod
+    def _agent_id(response: Dict[str, Any]) -> Optional[str]:
+        nested = response.get("data") if isinstance(response.get("data"), dict) else {}
+        for container in (nested, response):
+            for key in ("agent_id", "agentId", "agent_id_string", "worker_id"):
+                value = container.get(key)
+                if isinstance(value, (str, int)) and str(value):
+                    return str(value)[:160]
+        return None
+
+    @staticmethod
+    def _conversation_dict(row: sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "conversation_id": row["conversation_id"],
+            "registration_id": row["registration_id"],
+            "state": row["state"],
+            "rtc_channel": row["rtc_channel"],
+            "cv75_rtc_uid": row["cv75_rtc_uid"],
+            "agent_request_id": row["agent_request_id"],
+            "agent_id": row["agent_id"],
+            "audio_uplink_enabled": bool(row["audio_uplink_enabled"]),
+            "started_at_ms": row["started_at_ms"],
+            "expires_at_ms": row["expires_at_ms"],
+            "stopped_at_ms": row["stopped_at_ms"],
+            "failure_code": row["failure_code"],
+        }
+
+    def _set_cv75_audio_uplink(
+        self, conversation_id: str, enabled: bool, expires_at_ms: int
+    ) -> None:
+        if not self.cv75_audio_uplink_url or not self.cv75_bearer_token:
+            raise ControlPlaneError("cv75_audio_control_not_configured")
+        self._request_control_json(
+            "PUT",
+            self.cv75_audio_uplink_url,
+            {
+                "schema_version": 1,
+                "conversation_id": conversation_id,
+                "enabled": enabled,
+                "expires_at_ms": expires_at_ms if enabled else 0,
+            },
+            {"Authorization": f"Bearer {self.cv75_bearer_token}"},
+            (HTTPStatus.OK, HTTPStatus.NO_CONTENT),
+            timeout=3,
+        )
+
+    def _stop_convoai_agent(self, agent_request_id: str) -> None:
+        if not self.convoai_api_url:
+            raise ControlPlaneError("convoai_not_configured")
+        self._request_control_json(
+            "POST",
+            f"{self.convoai_api_url}/stop",
+            {
+                "request_id": f"{agent_request_id}-stop",
+                "channel_name": self.rtc_channel,
+            },
+            expected_statuses=(HTTPStatus.OK,),
+        )
+
+    def get_conversation(self, registration_id: str, deletion_token: str) -> Dict[str, Any]:
+        connection = self.connect()
+        try:
+            registration = connection.execute(
+                "SELECT * FROM registrations WHERE registration_id = ?", (registration_id,)
+            ).fetchone()
+            if not registration:
+                raise ApiError(HTTPStatus.NOT_FOUND, "registration_not_found", "Registration was not found")
+            self._verify_deletion_token(registration, deletion_token)
+            row = connection.execute(
+                "SELECT * FROM conversation_sessions WHERE registration_id = ? "
+                "ORDER BY started_at_ms DESC LIMIT 1",
+                (registration_id,),
+            ).fetchone()
+            if not row:
+                return {
+                    "registration_id": registration_id,
+                    "state": "idle",
+                    "audio_uplink_enabled": False,
+                }
+            return self._conversation_dict(row)
+        finally:
+            connection.close()
+
+    def start_conversation(self, registration_id: str, deletion_token: str) -> Dict[str, Any]:
+        with self._conversation_lock:
+            connection = self.connect()
+            try:
+                registration = connection.execute(
+                    "SELECT * FROM registrations WHERE registration_id = ?", (registration_id,)
+                ).fetchone()
+                if not registration:
+                    raise ApiError(HTTPStatus.NOT_FOUND, "registration_not_found", "Registration was not found")
+                self._verify_deletion_token(registration, deletion_token)
+                if registration["state"] in ("deleting", "deleted"):
+                    raise ApiError(HTTPStatus.CONFLICT, "registration_unavailable", "Registration is being deleted")
+                existing = connection.execute(
+                    "SELECT * FROM conversation_sessions WHERE registration_id = ? "
+                    "AND state IN ('starting', 'active', 'stopping') ORDER BY started_at_ms DESC LIMIT 1",
+                    (registration_id,),
+                ).fetchone()
+                if existing:
+                    return self._conversation_dict(existing)
+
+                current = now_ms()
+                conversation_id = new_id("conv")
+                agent_request_id = new_id("req")
+                expires_at_ms = current + self.conversation_timeout_seconds * 1000
+                connection.execute(
+                    "INSERT INTO conversation_sessions "
+                    "(conversation_id, registration_id, rtc_channel, cv75_rtc_uid, graph_name, "
+                    "agent_request_id, state, audio_uplink_enabled, started_at_ms, expires_at_ms, "
+                    "created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, 'starting', 0, ?, ?, ?, ?)",
+                    (
+                        conversation_id,
+                        registration_id,
+                        self.rtc_channel,
+                        self.cv75_rtc_uid,
+                        self.convoai_graph_name,
+                        agent_request_id,
+                        current,
+                        expires_at_ms,
+                        current,
+                        current,
+                    ),
+                )
+            finally:
+                connection.close()
+
+            agent_started = False
+            agent_id: Optional[str] = None
+            try:
+                if not self.convoai_api_url:
+                    raise ControlPlaneError("convoai_not_configured")
+                try:
+                    cv75_rtc_uid = safe_int(self.cv75_rtc_uid, "cv75_rtc_uid", 1)
+                except ApiError as error:
+                    raise ControlPlaneError("invalid_cv75_rtc_uid") from error
+                response = self._request_control_json(
+                    "POST",
+                    f"{self.convoai_api_url}/start",
+                    {
+                        "request_id": agent_request_id,
+                        "channel_name": self.rtc_channel,
+                        "user_uid": cv75_rtc_uid,
+                        "graph_name": self.convoai_graph_name,
+                        "timeout": self.conversation_timeout_seconds + 60,
+                    },
+                    expected_statuses=(HTTPStatus.OK,),
+                )
+                agent_started = True
+                agent_id = self._agent_id(response)
+                self._set_cv75_audio_uplink(conversation_id, True, expires_at_ms)
+            except ControlPlaneError as error:
+                if agent_started:
+                    try:
+                        self._stop_convoai_agent(agent_request_id)
+                    except ControlPlaneError:
+                        pass
+                try:
+                    self._set_cv75_audio_uplink(conversation_id, False, 0)
+                except ControlPlaneError:
+                    pass
+                connection = self.connect()
+                try:
+                    connection.execute(
+                        "UPDATE conversation_sessions SET state = 'failed', audio_uplink_enabled = 0, "
+                        "failure_code = ?, failure_detail = ?, updated_at_ms = ? WHERE conversation_id = ?",
+                        ("conversation_start_failed", error.code, now_ms(), conversation_id),
+                    )
+                finally:
+                    connection.close()
+                self.log_event(
+                    "conversation.start_failed",
+                    conversation_id=conversation_id,
+                    registration_id=registration_id,
+                    error_code=error.code,
+                )
+                raise ApiError(HTTPStatus.BAD_GATEWAY, "conversation_start_failed", "Unable to start conversation")
+
+            connection = self.connect()
+            try:
+                current = now_ms()
+                connection.execute(
+                    "UPDATE conversation_sessions SET state = 'active', audio_uplink_enabled = 1, "
+                    "agent_id = ?, updated_at_ms = ? WHERE conversation_id = ?",
+                    (agent_id, current, conversation_id),
+                )
+                row = connection.execute(
+                    "SELECT * FROM conversation_sessions WHERE conversation_id = ?", (conversation_id,)
+                ).fetchone()
+            finally:
+                connection.close()
+            self.log_event(
+                "conversation.started",
+                conversation_id=conversation_id,
+                registration_id=registration_id,
+                agent_request_id=agent_request_id,
+                agent_id=agent_id or "unreported",
+            )
+            return self._conversation_dict(row)
+
+    def stop_conversation(self, registration_id: str, deletion_token: str) -> Dict[str, Any]:
+        with self._conversation_lock:
+            connection = self.connect()
+            try:
+                registration = connection.execute(
+                    "SELECT * FROM registrations WHERE registration_id = ?", (registration_id,)
+                ).fetchone()
+                if not registration:
+                    raise ApiError(HTTPStatus.NOT_FOUND, "registration_not_found", "Registration was not found")
+                self._verify_deletion_token(registration, deletion_token)
+                row = connection.execute(
+                    "SELECT * FROM conversation_sessions WHERE registration_id = ? "
+                    "ORDER BY started_at_ms DESC LIMIT 1",
+                    (registration_id,),
+                ).fetchone()
+                if not row:
+                    return {
+                        "registration_id": registration_id,
+                        "state": "idle",
+                        "audio_uplink_enabled": False,
+                    }
+                if row["state"] == "stopped":
+                    return self._conversation_dict(row)
+                # A failed start has already attempted both rollback actions.
+                # A failed stop remains retryable so a temporary CV75 control
+                # outage cannot leave buffered speaker PCM playing forever.
+                if row["state"] == "failed" and row["failure_code"] != "conversation_stop_failed":
+                    return self._conversation_dict(row)
+                connection.execute(
+                    "UPDATE conversation_sessions SET state = 'stopping', updated_at_ms = ? "
+                    "WHERE conversation_id = ?",
+                    (now_ms(), row["conversation_id"]),
+                )
+            finally:
+                connection.close()
+
+            errors: List[str] = []
+            cv75_gate_closed = False
+            try:
+                self._set_cv75_audio_uplink(row["conversation_id"], False, 0)
+                cv75_gate_closed = True
+            except ControlPlaneError as error:
+                errors.append(f"cv75:{error.code}")
+            try:
+                self._stop_convoai_agent(row["agent_request_id"])
+            except ControlPlaneError as error:
+                errors.append(f"convoai:{error.code}")
+
+            connection = self.connect()
+            try:
+                current = now_ms()
+                final_state = "failed" if errors else "stopped"
+                connection.execute(
+                    "UPDATE conversation_sessions SET state = ?, audio_uplink_enabled = ?, "
+                    "stopped_at_ms = ?, failure_code = ?, failure_detail = ?, updated_at_ms = ? "
+                    "WHERE conversation_id = ?",
+                    (
+                        final_state,
+                        0 if cv75_gate_closed else row["audio_uplink_enabled"],
+                        current,
+                        "conversation_stop_failed" if errors else None,
+                        ",".join(errors) if errors else None,
+                        current,
+                        row["conversation_id"],
+                    ),
+                )
+                result = connection.execute(
+                    "SELECT * FROM conversation_sessions WHERE conversation_id = ?",
+                    (row["conversation_id"],),
+                ).fetchone()
+            finally:
+                connection.close()
+            self.log_event(
+                "conversation.stopped" if not errors else "conversation.stop_failed",
+                conversation_id=row["conversation_id"],
+                registration_id=registration_id,
+                error_code="none" if not errors else "conversation_stop_failed",
+            )
+            if errors:
+                raise ApiError(HTTPStatus.BAD_GATEWAY, "conversation_stop_failed", "Conversation stopped with control errors")
+            return self._conversation_dict(result)
 
     def store_capture_images(
         self,
@@ -997,6 +1336,25 @@ class VisitorService:
 
     def delete_visitor(self, visitor_id: str, deletion_token: str) -> Dict[str, Any]:
         validate_identifier(visitor_id, "vis")
+        # Safety boundary: stop an active conversation before deleting its
+        # registration. This closes CV75 RTSA uplink and resets the speaker
+        # before the conversation row is removed by the registration cascade.
+        preflight = self.connect()
+        try:
+            subject = preflight.execute(
+                "SELECT v.registration_id, r.deletion_secret_hash, r.deletion_secret_nonce "
+                "FROM visitors v JOIN registrations r ON r.registration_id = v.registration_id "
+                "WHERE v.visitor_id = ?",
+                (visitor_id,),
+            ).fetchone()
+            if not subject:
+                raise ApiError(HTTPStatus.NOT_FOUND, "visitor_not_found", "Visitor was not found")
+            self._verify_deletion_token(subject, deletion_token)
+            registration_id = subject["registration_id"]
+        finally:
+            preflight.close()
+        self.stop_conversation(registration_id, deletion_token)
+
         connection = self.connect()
         deletion_job_id = new_id("del")
         trash_dir = self.data_root / "trash" / deletion_job_id
@@ -1255,6 +1613,31 @@ class VisitorRequestHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json(HTTPStatus.ACCEPTED, result)
                 return
+            match = re.fullmatch(r"/registrations/(reg_[0-9A-Za-z_-]+)/conversation", path)
+            if self.command == "GET" and match:
+                self._send_json(
+                    HTTPStatus.OK,
+                    self.service.get_conversation(
+                        match.group(1), self._access_token(query)
+                    ),
+                )
+                return
+            if self.command == "POST" and match:
+                self._send_json(
+                    HTTPStatus.CREATED,
+                    self.service.start_conversation(
+                        match.group(1), self.headers.get("X-Deletion-Token", "")
+                    ),
+                )
+                return
+            if self.command == "DELETE" and match:
+                self._send_json(
+                    HTTPStatus.OK,
+                    self.service.stop_conversation(
+                        match.group(1), self.headers.get("X-Deletion-Token", "")
+                    ),
+                )
+                return
             match = re.fullmatch(r"/captures/(cap_[0-9A-Za-z_-]+)/image", path)
             if self.command == "POST" and match:
                 if self.headers.get_content_type() != "image/jpeg":
@@ -1430,6 +1813,22 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--n1-public-base-url", default=os.environ.get("N1_PUBLIC_BASE_URL", "")
     )
+    parser.add_argument(
+        "--cv75-audio-uplink-url", default=os.environ.get("CV75_AUDIO_UPLINK_URL", "")
+    )
+    parser.add_argument(
+        "--convoai-api-url", default=os.environ.get("CONVOAI_API_URL", "http://127.0.0.1:8081")
+    )
+    parser.add_argument("--rtc-channel", default=os.environ.get("AGORA_CHANNEL", "ces-vlog-live"))
+    parser.add_argument("--cv75-rtc-uid", default=os.environ.get("AGORA_UID", "4001"))
+    parser.add_argument(
+        "--convoai-graph-name", default=os.environ.get("CONVOAI_GRAPH_NAME", "voice_assistant")
+    )
+    parser.add_argument(
+        "--conversation-timeout-seconds",
+        type=int,
+        default=int(os.environ.get("CONVERSATION_TIMEOUT_SECONDS", "600")),
+    )
     return parser.parse_args(argv)
 
 
@@ -1441,6 +1840,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         cv75_capture_url=args.cv75_capture_url,
         cv75_bearer_token=args.cv75_bearer_token,
         n1_public_base_url=args.n1_public_base_url,
+        cv75_audio_uplink_url=args.cv75_audio_uplink_url,
+        convoai_api_url=args.convoai_api_url,
+        rtc_channel=args.rtc_channel,
+        cv75_rtc_uid=args.cv75_rtc_uid,
+        convoai_graph_name=args.convoai_graph_name,
+        conversation_timeout_seconds=args.conversation_timeout_seconds,
     )
     server = ThreadingHTTPServer((args.host, args.port), build_handler(service))
     server.daemon_threads = True
