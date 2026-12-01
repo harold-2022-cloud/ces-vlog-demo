@@ -1,0 +1,82 @@
+# CES Vlog Demo
+
+這是一個與 TEN Framework 完全獨立的 CES 展示專案。它把瀏覽器展示層、N1-655
+Visitor backend 與 RTSA-Lite C++ runtime 分成三個頂層模組，方便各自部署、測試與替換。
+
+## Repository layout
+
+```text
+ces-vlog-demo/
+├── web/                 Static registration/Vlog UI + Agora Web RTC subscriber
+├── n1-service/          Visitor REST + SQLite + object storage + deletion
+├── rtsa/                C++ RTSA RTC/RTM + file media simulator + ConvoAI integration
+├── docs/architecture.html
+├── docs/integration-guide.html
+├── docs/data-model.html
+└── README.md
+```
+
+## Current verified path
+
+```text
+RTSA SDK send_video.h264 + send_audio_16k_1ch.pcm
+  → N1-655 RTSA-Lite publisher UID 4001
+  → Agora channel ces-vlog-live
+  → Browser Agora Web SDK subscriber
+
+ConvoAI remote audio
+  → RTSA decoded PCM callback
+  → evidence/*.pcm + JSONL metadata
+```
+
+目前 N1 的既有 runtime 仍位於 `/home/lychee/ces-vlog-rtsa-simulator`，搬移本機
+repository 不會中斷它。未來可把這個獨立 repo 的 `rtsa/` 與 `web/` 分別同步到 N1。
+
+## Quick start on N1-655
+
+```bash
+cd rtsa
+scripts/install_rtsa_sdk.sh
+scripts/prepare_fixtures.sh
+scripts/build.sh
+scripts/validate.sh
+scripts/start_live_demo.sh
+
+cd ../web
+scripts/deploy_web.sh
+
+cd ../n1-service
+python3 -m unittest discover -s tests -v
+scripts/start.sh
+```
+
+瀏覽器打開：
+
+```text
+http://192.168.0.15:8090/cv75-register.html
+```
+
+目前 Web 採 receive-only HTTP 相容模式：瀏覽器不採集本地相機/麥克風，直接嘗試
+RTC join/subscribe。正式產品仍應使用可信任 HTTPS。
+
+## Documentation
+
+用瀏覽器直接打開：
+
+- [docs/architecture.html](docs/architecture.html)：程式地圖、系統架構、RTC/RTM/ConvoAI
+  時序圖、日誌契約和驗證結果；
+- [docs/integration-guide.html](docs/integration-guide.html)：HTTPS service request、RTSA
+  RTC/RTM 實際程式、CV75 音視頻採集、Web REST 呼叫、N1 storage 與四張時序圖。
+- [docs/data-model.html](docs/data-model.html)：Visitor SQLite/objects 資料結構、API
+  payload、submit/capture/delete 時序、驗證案例與未實作 producer 的移植計畫。
+
+兩份文檔都是單一自包含 HTML，離線可讀。整合手冊只保留在 repository，
+不由 N1 Web UI 的部署腳本發布。
+
+## Boundaries
+
+- `web/` 不連結 RTSA native library；它只透過 Agora Web SDK 訂閱 RTC。
+- `rtsa/` 不依賴 TEN Framework source tree；只呼叫 N1 本地 token/agent HTTP API。
+- App Certificate、RTC/RTM token、訪客照片與 RTM payload 不寫入 repository 或 JSONL。
+- Visitor REST、兩張 JPEG、artifact ingestion 與真刪除已實作；Web capture 目前擷取
+  RTSA file stream 的 RTC frame。CV75 實體相機/麥克風 adapter 仍待硬體移植。

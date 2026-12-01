@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="CES Vlog HTTPS、RTSA RTC/RTM、CV75 影音採集、Web 與 N1 storage 完整整合手冊" />
+    <title>CES Vlog · HTTPS / RTSA / CV75 / Web 完整整合手冊</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg:#080b0f; --panel:#11171e; --panel2:#171f28; --line:#2c3744;
+        --text:#f3f6fa; --muted:#a8b4c1; --quiet:#748294;
+        --blue:#3aa5ff; --green:#3dd39a; --amber:#f2b84b; --violet:#aa8cff;
+        --red:#ff747b; --cyan:#4fd7df;
+        --blue-soft:rgba(58,165,255,.12); --green-soft:rgba(61,211,154,.11);
+        --amber-soft:rgba(242,184,75,.11); --violet-soft:rgba(170,140,255,.11);
+        --red-soft:rgba(255,116,123,.11);
+        font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      }
+      *{box-sizing:border-box} html{scroll-behavior:smooth} body{margin:0;color:var(--text);background:var(--bg);font-size:16px;line-height:1.62}
+      a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+      h1,h2,h3,h4{margin-top:0;line-height:1.2;letter-spacing:-.025em} h1{max-width:1080px;margin-bottom:18px;font-size:clamp(38px,5.5vw,72px)}
+      h2{margin-bottom:17px;font-size:clamp(26px,3vw,39px)} h3{margin-bottom:9px;font-size:19px} h4{margin-bottom:7px;font-size:15px}
+      p{margin:0 0 16px;color:var(--muted)} ul,ol{color:var(--muted)} li+li{margin-top:6px}
+      code,pre{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace} code{padding:.1rem .34rem;border:1px solid var(--line);border-radius:5px;color:#dcecff;background:#0a1017;font-size:.9em}
+      pre{margin:0;padding:17px;overflow:auto;border:1px solid var(--line);border-radius:11px;color:#dce8f5;background:#080d13;font-size:13px;line-height:1.62}
+      .page{width:min(1580px,100%);margin:0 auto}.hero{position:relative;padding:72px 44px 44px;overflow:hidden;border-bottom:1px solid var(--line)}
+      .hero:after{content:"";position:absolute;width:720px;height:720px;right:-270px;top:-400px;border-radius:50%;background:radial-gradient(circle,rgba(58,165,255,.2),transparent 68%);pointer-events:none}
+      .eyebrow{margin-bottom:12px;color:var(--blue);font-size:12px;font-weight:850;letter-spacing:.15em;text-transform:uppercase}.hero-copy{max-width:1040px;font-size:19px}
+      .badges{display:flex;flex-wrap:wrap;gap:9px;margin-top:24px}.badge{display:inline-flex;align-items:center;min-height:32px;padding:0 11px;border:1px solid var(--line);border-radius:999px;color:var(--muted);background:var(--panel);font-size:13px;font-weight:750}
+      .badge:before{content:"";width:7px;height:7px;margin-right:8px;border-radius:50%}.badge.ok:before{background:var(--green);box-shadow:0 0 0 4px var(--green-soft)}.badge.gap:before{background:var(--red);box-shadow:0 0 0 4px var(--red-soft)}.badge.target:before{background:var(--amber);box-shadow:0 0 0 4px var(--amber-soft)}
+      .shell{display:grid;grid-template-columns:270px minmax(0,1fr);align-items:start}.toc{position:sticky;top:0;height:100vh;padding:27px 21px;overflow:auto;border-right:1px solid var(--line);background:rgba(10,14,19,.97)}
+      .toc strong{display:block;margin-bottom:12px;color:var(--quiet);font-size:11px;letter-spacing:.12em;text-transform:uppercase}.toc a{display:block;margin:2px 0;padding:7px 9px;border-radius:7px;color:var(--muted);font-size:14px}.toc a:hover{color:#fff;background:var(--panel2);text-decoration:none}
+      main{min-width:0;padding:0 44px 82px}section{padding:55px 0;border-bottom:1px solid var(--line)}section:last-child{border-bottom:0}.lead{max-width:980px;font-size:17px}
+      .grid{display:grid;gap:14px}.grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}.grid.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+      .card{padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}.card p:last-child,.card ul:last-child{margin-bottom:0}.card.ok{border-color:rgba(61,211,154,.34);background:linear-gradient(145deg,var(--green-soft),var(--panel) 62%)}.card.gap{border-color:rgba(255,116,123,.34);background:linear-gradient(145deg,var(--red-soft),var(--panel) 62%)}.card.target{border-color:rgba(242,184,75,.34);background:linear-gradient(145deg,var(--amber-soft),var(--panel) 62%)}
+      .kicker{margin-bottom:7px;color:var(--quiet);font-size:11px;font-weight:850;letter-spacing:.11em;text-transform:uppercase}.note,.warning,.truth{margin-top:16px;padding:15px 17px;border-radius:0 10px 10px 0;color:var(--muted)}.note{border-left:3px solid var(--blue);background:var(--blue-soft)}.warning{border-left:3px solid var(--amber);background:var(--amber-soft)}.truth{border-left:3px solid var(--red);background:var(--red-soft)}
+      .truth strong,.warning strong,.note strong{color:var(--text)}.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:13px}table{width:100%;min-width:930px;border-collapse:collapse;font-size:14px}th,td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--quiet);background:#0d131a;font-size:11px;letter-spacing:.08em;text-transform:uppercase}td{color:var(--muted)}tr:last-child td{border-bottom:0}tr:hover td{background:rgba(255,255,255,.018)}
+      .state{display:inline-flex;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:850;white-space:nowrap}.state.ok{color:var(--green);background:var(--green-soft)}.state.gap{color:var(--red);background:var(--red-soft)}.state.target{color:var(--amber);background:var(--amber-soft)}
+      .topology{display:grid;grid-template-columns:1fr 45px 1.2fr 45px 1.15fr 45px 1fr;align-items:stretch;margin-top:23px}.node{min-height:220px;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}.node small{color:var(--quiet);font-weight:850;letter-spacing:.09em}.node.web{border-top:3px solid var(--blue)}.node.n1{border-top:3px solid var(--green)}.node.cv{border-top:3px solid var(--amber)}.node.cloud{border-top:3px solid var(--violet)}.node ul{margin:12px 0 0;padding-left:19px}.arrow{display:grid;place-items:center;color:var(--quiet);font-size:23px}
+      .diagram{margin-top:22px;padding:12px;overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:#080d13}.diagram svg{display:block;min-width:1000px;width:100%;height:auto}.diagram .actor{fill:#171f28;stroke-width:1.5}.diagram .actor.web{stroke:var(--blue)}.diagram .actor.n1{stroke:var(--green)}.diagram .actor.cv{stroke:var(--amber)}.diagram .actor.cloud{stroke:var(--violet)}.diagram .actor.store{stroke:var(--cyan)}.diagram .life{stroke:#35414e;stroke-width:1;stroke-dasharray:7 7}.diagram .msg{stroke:#9db0c3;stroke-width:1.7;marker-end:url(#arrow-seq)}.diagram .blue{stroke:var(--blue)}.diagram .green{stroke:var(--green)}.diagram .amber{stroke:var(--amber)}.diagram .violet{stroke:var(--violet)}.diagram .cyan{stroke:var(--cyan)}.diagram .ret{stroke-dasharray:6 5}.diagram text{fill:#dce6ef;font:14px Inter,system-ui,sans-serif}.diagram .label{fill:#9eabb9;font-size:12px}.diagram .name{fill:#f5f7fa;font-weight:850}.diagram .phase{fill:#738295;font-size:11px;font-weight:850;letter-spacing:1.4px}
+      .callout-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.callout{padding:18px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}.callout pre{margin-top:11px}.flow{display:grid;gap:9px;margin:18px 0 0;padding:0;list-style:none;counter-reset:flow}.flow li{counter-increment:flow;display:grid;grid-template-columns:39px 1fr;gap:12px;padding:13px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}.flow li:before{content:counter(flow);display:grid;width:32px;height:32px;place-items:center;border-radius:9px;color:#071019;background:var(--green);font-weight:900}.flow strong{display:block;color:var(--text)}.flow span{color:var(--muted)}
+      .checklist{display:grid;gap:9px;margin:0;padding:0;list-style:none}.checklist li{display:grid;grid-template-columns:22px 1fr;gap:9px;color:var(--muted)}.checklist li:before{content:"✓";display:grid;width:21px;height:21px;place-items:center;border-radius:50%;color:var(--green);background:var(--green-soft);font-size:12px;font-weight:900}.checklist.todo li:before{content:"→";color:var(--amber);background:var(--amber-soft)}
+      details{border:1px solid var(--line);border-radius:12px;background:var(--panel)}details+details{margin-top:10px}summary{padding:13px 16px;color:var(--text);font-weight:800;cursor:pointer}details pre,details .detail-body{margin:0 13px 13px}.file-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.file{padding:16px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}.file strong{display:block}.file span{color:var(--muted);font-size:14px}.footer{padding:28px 44px 55px;color:var(--quiet);font-size:13px}
+      @media(max-width:1150px){.hero{padding:48px 22px 35px}.shell{display:block}.toc{position:static;width:100%;height:auto;display:flex;flex-wrap:wrap;gap:4px;padding:14px 18px;border-right:0;border-bottom:1px solid var(--line)}.toc strong{width:100%;margin:0 0 3px}.toc a{padding:5px 7px}main{padding:0 22px 60px}.topology{grid-template-columns:1fr;gap:9px}.arrow{transform:rotate(90deg)}.grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      @media(max-width:760px){section{padding:42px 0}.grid.two,.grid.three,.grid.four,.callout-grid,.file-map{grid-template-columns:1fr}}
+      @media print{:root{color-scheme:light;--bg:#fff;--panel:#fff;--panel2:#f5f7f9;--line:#ccd3da;--text:#111;--muted:#3e4954;--quiet:#596571}.toc{display:none}.shell{display:block}main{padding:0 24px}.card,.node,.callout,.file{break-inside:avoid}}
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="hero">
+        <div class="eyebrow">Local engineering handbook · source-of-truth</div>
+        <h1>HTTPS、RTSA RTC／RTM、CV75 影音與 Web 完整整合手冊</h1>
+        <p class="hero-copy">本文件直接對照目前 repository 的程式，說明 HTTPS service request、RTSA-Lite RTC／RTM 呼叫、CV75 音視頻採集、Web 拉流／訪客登記，以及資料在 N1-655 的落點。所有「已完成」與「目標設計」分開標示。</p>
+        <div class="badges"><span class="badge ok">已完成：file → RTSA → Agora → Web</span><span class="badge ok">已完成：RTM 雙向與 ConvoAI PCM</span><span class="badge ok">已完成：Visitor REST / 照片 storage / 真刪除</span><span class="badge target">待移植：CV75 hardware adapter + model producers</span></div>
+      </header>
+
+      <div class="shell">
+        <nav class="toc" aria-label="文件目錄">
+          <strong>Contents</strong>
+          <a href="#truth">0. 現況先講清楚</a>
+          <a href="#code-map">1. 程式在哪裡</a>
+          <a href="#topology">2. 整體鏈路</a>
+          <a href="#https">3. HTTPS service request</a>
+          <a href="#https-sequence">4. HTTPS 登記時序</a>
+          <a href="#rtsa">5. RTSA RTC 程式與使用</a>
+          <a href="#rtm">6. RTSA RTM 程式與使用</a>
+          <a href="#rtsa-sequence">7. RTC / RTM / ConvoAI 時序</a>
+          <a href="#capture">8. 音視頻採集整合</a>
+          <a href="#capture-sequence">9. 採集與 RTC 時序</a>
+          <a href="#web">10. Web 程式與呼叫</a>
+          <a href="#web-sequence">11. Web 拉流時序</a>
+          <a href="#storage">12. 資料與圖片存哪裡</a>
+          <a href="#end-to-end">13. 全鏈路逐步說明</a>
+          <a href="#changes">14. 必須修改的代碼</a>
+          <a href="#acceptance">15. 驗收</a>
+        </nav>
+
+        <main>
+          <section id="truth">
+            <div class="eyebrow">0 · Current truth</div>
+            <h2>目前實作狀態，不把 UI 模擬當成 backend</h2>
+            <div class="grid four">
+              <article class="card ok"><div class="kicker">Real</div><h3>Web RTC 拉流</h3><p>Web 真的取得 token、加入 <code>ces-vlog-live</code>、訂閱 RTSA publisher UID 4001。</p></article>
+              <article class="card ok"><div class="kicker">Real</div><h3>RTSA RTC / RTM</h3><p>C++ 真的送 H.264／PCM、收 ConvoAI PCM，並完成 RTM login、subscribe、publish、receive。</p></article>
+              <article class="card ok"><div class="kicker">Real</div><h3>訪客與拍照</h3><p>表單寫入 SQLite；拍照擷取目前 RTC video frame，上傳 JPEG 並保存 checksum。CV75 sensor adapter 尚待移植。</p></article>
+              <article class="card ok"><div class="kicker">Real</div><h3>Vlog 刪除</h3><p>刪除以 per-visitor capability 驗證，清除 registration、照片與所有 artifacts，並回 deletion job。</p></article>
+            </div>
+            <div class="truth"><strong>直接回答「目前資料存在哪」：</strong>Visitor metadata 在 <code>/home/lychee/ces-vlog-data/db/ces_vlog.sqlite3</code>；JPEG、embedding、tracking、clips 與 Vlog 在 <code>objects/vis_*/</code>。Browser 的 deletion capability 只放 tab <code>sessionStorage</code>，DB 只存 hash。完整模型見 <a href="data-model.html">Visitor Data Model</a>。</div>
+          </section>
+
+          <section id="code-map">
+            <div class="eyebrow">1 · Repository code map</div>
+            <h2>Web、RTSA、HTTPS 與驗證程式入口</h2>
+            <div class="file-map">
+              <article class="file"><strong><a href="../web/cv75-register.html">web/cv75-register.html</a></strong><span>訪客表單、拍照按鈕與 RTC player DOM。</span></article>
+              <article class="file"><strong><a href="../web/assets/app.js">web/assets/app.js</a></strong><span>Web RTC token／join／subscribe、registration REST、RTC JPEG capture 與 delete。</span></article>
+              <article class="file"><strong><a href="../web/assets/agora-rtc-sdk-ng.js">web/assets/agora-rtc-sdk-ng.js</a></strong><span>本地 vendored Agora Web RTC SDK；瀏覽器不從 CDN 下載。</span></article>
+              <article class="file"><strong><a href="../web/https_server.js">web/https_server.js</a></strong><span>TLS static server；token route → <code>:8081</code>，Visitor routes → <code>:8082</code>。</span></article>
+              <article class="file"><strong><a href="../n1-service/server.py">n1-service/server.py</a></strong><span>Visitor REST、SQLite、atomic objects、artifact ingestion 與 deletion workflow。</span></article>
+              <article class="file"><strong><a href="../n1-service/schema.sql">n1-service/schema.sql</a></strong><span>Registration、capture、visitor、media、embedding、tracking、clips、Vlog 與 deletion schema。</span></article>
+              <article class="file"><strong><a href="../rtsa/src/main.cpp">rtsa/src/main.cpp</a></strong><span>file source、25 fps／20 ms pacer、RTM probe、metrics 與 shutdown。</span></article>
+              <article class="file"><strong><a href="../rtsa/src/rtsa_lite_transport.cpp">rtsa/src/rtsa_lite_transport.cpp</a></strong><span>RTSA SDK init、RTC、RTM、H.264／PCM send、ConvoAI PCM receive。</span></article>
+              <article class="file"><strong><a href="../rtsa/include/simulator/transport.h">rtsa/include/simulator/transport.h</a></strong><span><code>MediaTransport</code> 抽象介面；CV75 adapter 應在 transport 外面。</span></article>
+              <article class="file"><strong><a href="../rtsa/src/file_media_source.cpp">rtsa/src/file_media_source.cpp</a></strong><span>目前 Annex-B／AUD H.264 和 PCM file source；CV75 要替換這一層。</span></article>
+              <article class="file"><strong><a href="../rtsa/scripts/run_with_agent.sh">rtsa/scripts/run_with_agent.sh</a></strong><span>目前以 REST 取得 token、啟動 ConvoAI、執行 RTSA、結束時 stop agent。</span></article>
+              <article class="file"><strong><a href="../rtsa/docs/VALIDATION.zh-TW.md">rtsa/docs/VALIDATION.zh-TW.md</a></strong><span>N1 file-source 的 RTC／RTM／ConvoAI 驗證案例與證據。</span></article>
+            </div>
+            <div class="note"><strong>第三個頂層模組已建立：</strong><code>n1-service/</code> 獨立擁有 registration、Visitor、capture orchestration、storage、Vlog status 與 delete REST API；Web 與 RTSA callback 不直接操作 DB。</div>
+          </section>
+
+          <section id="topology">
+            <div class="eyebrow">2 · Target topology</div>
+            <h2>一條 HTTPS 控制面、兩條 Agora 即時面</h2>
+            <div class="topology" role="img" aria-label="Browser, N1, CV75 and Agora topology">
+              <article class="node web"><small>LAPTOP BROWSER</small><h3>Web only</h3><ul><li>HTTPS same-origin REST</li><li>Agora Web RTC subscribe</li><li>不使用筆電 camera／mic</li><li>不直接呼叫 CV75</li></ul></article>
+              <div class="arrow">↔</div>
+              <article class="node n1"><small>N1-655</small><h3>HTTPS + storage + Vlog</h3><ul><li>TLS termination / reverse proxy</li><li>Token + ConvoAI API</li><li>Registration / Visitor API</li><li>SQLite + JPEG + clips + Vlog</li><li>呼叫 CV75 device HTTPS API</li></ul></article>
+              <div class="arrow">↔</div>
+              <article class="node cv"><small>CV75</small><h3>Native realtime device</h3><ul><li>Camera / face / overlay / H.264</li><li>Mic PCM / speaker PCM</li><li>RTSA RTC publisher</li><li>RTSA RTM metadata</li><li>Snapshot + upload to N1</li></ul></article>
+              <div class="arrow">↔</div>
+              <article class="node cloud"><small>AGORA</small><h3>RTC / RTM / ConvoAI</h3><ul><li>RTC H.264 + Opus</li><li>ConvoAI remote audio</li><li>RTM device/status events</li><li>不保存 Visitor storage</li></ul></article>
+            </div>
+            <div class="grid three" style="margin-top:14px"><article class="card"><h3>HTTPS REST</h3><p>低頻控制與持久化：登記、拍照命令、照片上傳、查詢、刪除。</p></article><article class="card"><h3>RTC</h3><p>即時媒體：CV75 annotated H.264、mic audio、ConvoAI reply audio。</p></article><article class="card"><h3>RTM</h3><p>即時 metadata：device ready、capture state、label state；不傳 JPEG 或影音。</p></article></div>
+          </section>
+
+          <section id="https">
+            <div class="eyebrow">3 · HTTPS service requests</div>
+            <h2>Browser 只呼叫 N1 same-origin HTTPS</h2>
+            <p class="lead">Browser 不知道 CV75 IP，也不直接跨域。N1 TLS gateway 驗證 request、建立 registration，再由 N1 server-to-server 呼叫 CV75。這樣 Web 沒有 CORS、mixed content、device credential 外洩問題。</p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Caller</th><th>HTTPS request</th><th>Upstream / owner</th><th>用途</th><th>狀態</th></tr></thead>
+                <tbody>
+                  <tr><td>Browser</td><td><code>POST /api/token/generate</code></td><td>N1 :8081 <code>/token/generate</code></td><td>Web subscriber RTC token。</td><td><span class="state ok">目前已用</span></td></tr>
+                  <tr><td>Browser</td><td><code>POST /api/registrations</code></td><td>N1 :8082</td><td>保存姓名、email、consent，建立 registration ID。</td><td><span class="state ok">已實作</span></td></tr>
+                  <tr><td>Browser</td><td><code>POST /api/registrations/{id}/captures</code></td><td>N1 :8082</td><td>建立 full-body／portrait revision；可通知 CV75。</td><td><span class="state ok">已實作</span></td></tr>
+                  <tr><td>Browser</td><td><code>GET /api/registrations/{id}</code></td><td>N1 :8082</td><td>查 active capture、checksum 與 visitor state。</td><td><span class="state ok">已實作</span></td></tr>
+                  <tr><td>Browser</td><td><code>GET /api/visitors/{id}/vlog</code></td><td>N1 :8082</td><td>查 tracking、clips、rendered Vlog。</td><td><span class="state ok">已實作</span></td></tr>
+                  <tr><td>Browser</td><td><code>DELETE /api/visitors/{id}</code></td><td>N1 :8082</td><td>刪 Visitor、照片、embedding、tracking、clips、Vlog。</td><td><span class="state ok">已實作</span></td></tr>
+                  <tr><td>N1</td><td><code>POST https://&lt;cv75&gt;/device/v1/registrations/capture</code></td><td>CV75 device service</td><td>要求 CV75 擷取指定類型 JPEG。</td><td><span class="state gap">待移植</span></td></tr>
+                  <tr><td>CV75</td><td><code>POST https://&lt;n1&gt;/api/v1/visitors</code></td><td>N1 :8082</td><td>device-key multipart metadata + full_body + portrait。</td><td><span class="state ok">N1 已實作</span></td></tr>
+                  <tr><td>N1</td><td><code>GET https://&lt;cv75&gt;/device/v1/health</code></td><td>CV75 device service</td><td>camera、encoder、audio、RTC、RTM、upload queue。</td><td><span class="state gap">待移植</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="truth"><strong>HTTPS route table 已完成：</strong><a href="../web/https_server.js">web/https_server.js</a> 將 token/agent routes 送到 <code>127.0.0.1:8081</code>，將 registration、capture、Visitor、object、Vlog 與 deletion routes 送到 <code>127.0.0.1:8082</code>。</div>
+            <div class="warning"><strong>憑證：</strong>現有 <code>generate_https_cert.sh</code> 產生 self-signed certificate。若筆電不安裝私有 CA，又不想看到瀏覽器警告，就必須使用真實 DNS hostname 與公開信任的 certificate（可用 DNS-01 簽發，再讓展位 LAN DNS 指向 N1）。對裸 IP 的 self-signed HTTPS 不可能同時做到「零安裝、零警告、被瀏覽器信任」。</div>
+
+            <div class="callout-grid" style="margin-top:15px">
+              <article class="callout"><h3>Browser 建立 registration</h3><pre>POST https://&lt;n1-host&gt;/api/registrations
+Content-Type: application/json
+Idempotency-Key: reg-client-01...
+
+{
+  "display_name": "Alex",
+  "email": "alex@example.com",
+  "consent": {
+    "photo": true,
+    "vlog": true,
+    "version": "ces-v1"
+  }
+}</pre></article>
+              <article class="callout"><h3>N1 回傳交易 ID</h3><pre>HTTP/1.1 201 Created
+
+{
+  "registration_id": "reg_01...",
+  "state": "registered",
+  "capture": {
+    "full_body": "pending",
+    "portrait": "pending"
+  }
+}</pre></article>
+              <article class="callout"><h3>N1 呼叫 CV75</h3><pre>POST https://&lt;cv75-host&gt;/device/v1/registrations/capture
+Authorization: Bearer &lt;device-token&gt;
+Content-Type: application/json
+
+{
+  "registration_id": "reg_01...",
+  "capture_types": ["full_body", "portrait"],
+  "upload_url": "https://&lt;n1-host&gt;/api/v1/visitors"
+}</pre></article>
+              <article class="callout"><h3>CV75 上傳 N1</h3><pre>POST https://&lt;n1-host&gt;/api/v1/visitors
+Authorization: Bearer &lt;cv75-device-token&gt;
+Idempotency-Key: reg_01...
+Content-Type: multipart/form-data
+
+metadata     application/json
+full_body   image/jpeg
+portrait    image/jpeg</pre></article>
+            </div>
+          </section>
+
+          <section id="https-sequence">
+            <div class="eyebrow">4 · Sequence A</div>
+            <h2>HTTPS 登記、CV75 拍照與 N1 落盤時序</h2>
+            <div class="diagram">
+              <svg viewBox="0 0 1250 900" role="img" aria-labelledby="https-title https-desc">
+                <title id="https-title">HTTPS registration and storage sequence</title><desc id="https-desc">Browser creates a registration on N1, N1 commands CV75 to capture, CV75 uploads JPEG files, and N1 commits database and files.</desc>
+                <defs><marker id="arrow-seq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+                <rect class="actor web" x="25" y="25" width="190" height="50" rx="9"/><text class="name" x="120" y="56" text-anchor="middle">Browser Web</text>
+                <rect class="actor n1" x="270" y="25" width="190" height="50" rx="9"/><text class="name" x="365" y="56" text-anchor="middle">N1 HTTPS Gateway</text>
+                <rect class="actor n1" x="515" y="25" width="190" height="50" rx="9"/><text class="name" x="610" y="56" text-anchor="middle">Registration API</text>
+                <rect class="actor cv" x="760" y="25" width="190" height="50" rx="9"/><text class="name" x="855" y="56" text-anchor="middle">CV75 Device API</text>
+                <rect class="actor store" x="1005" y="25" width="215" height="50" rx="9"/><text class="name" x="1112" y="56" text-anchor="middle">SQLite + Files</text>
+                <line class="life" x1="120" y1="75" x2="120" y2="860"/><line class="life" x1="365" y1="75" x2="365" y2="860"/><line class="life" x1="610" y1="75" x2="610" y2="860"/><line class="life" x1="855" y1="75" x2="855" y2="860"/><line class="life" x1="1112" y1="75" x2="1112" y2="860"/>
+                <text class="phase" x="25" y="112">CREATE</text>
+                <line class="msg blue" x1="120" y1="145" x2="365" y2="145"/><text x="242" y="136" text-anchor="middle">POST /api/registrations</text>
+                <line class="msg green" x1="365" y1="182" x2="610" y2="182"/><text x="488" y="173" text-anchor="middle">validate + request ID</text>
+                <line class="msg cyan" x1="610" y1="219" x2="1112" y2="219"/><text x="861" y="210" text-anchor="middle">INSERT registration(state=registered)</text>
+                <line class="msg ret blue" x1="610" y1="256" x2="120" y2="256"/><text class="label" x="365" y="247" text-anchor="middle">201 registration_id</text>
+                <text class="phase" x="25" y="307">CAPTURE</text>
+                <line class="msg blue" x1="120" y1="340" x2="610" y2="340"/><text x="365" y="331" text-anchor="middle">POST /api/registrations/{id}/captures</text>
+                <line class="msg amber" x1="610" y1="377" x2="855" y2="377"/><text x="732" y="368" text-anchor="middle">HTTPS capture command</text>
+                <line class="msg ret amber" x1="855" y1="414" x2="610" y2="414"/><text class="label" x="732" y="405" text-anchor="middle">202 accepted · RTC remains joined</text>
+                <line class="msg cyan" x1="610" y1="451" x2="1112" y2="451"/><text x="861" y="442" text-anchor="middle">UPDATE capture_state=capturing</text>
+                <text class="phase" x="25" y="502">UPLOAD + COMMIT</text>
+                <line class="msg amber" x1="855" y1="535" x2="365" y2="535"/><text x="610" y="526" text-anchor="middle">POST /api/v1/visitors · multipart JPEG</text>
+                <line class="msg green" x1="365" y1="572" x2="610" y2="572"/><text x="488" y="563" text-anchor="middle">device auth + idempotency</text>
+                <line class="msg cyan" x1="610" y1="609" x2="1112" y2="609"/><text x="861" y="600" text-anchor="middle">write tmp → checksum → atomic rename</text>
+                <line class="msg cyan" x1="610" y1="646" x2="1112" y2="646"/><text x="861" y="637" text-anchor="middle">DB transaction: visitor + captures</text>
+                <line class="msg ret green" x1="610" y1="683" x2="855" y2="683"/><text class="label" x="732" y="674" text-anchor="middle">201 visitor_id + checksums</text>
+                <text class="phase" x="25" y="734">STATUS + LABEL</text>
+                <line class="msg blue" x1="120" y1="767" x2="610" y2="767"/><text x="365" y="758" text-anchor="middle">GET /api/registrations/{id}</text>
+                <line class="msg ret blue" x1="610" y1="804" x2="120" y2="804"/><text class="label" x="365" y="795" text-anchor="middle">indexed + visitor_id + capture URLs</text>
+                <line class="msg amber" x1="610" y1="841" x2="855" y2="841"/><text x="732" y="832" text-anchor="middle">update active label metadata</text>
+              </svg>
+            </div>
+            <div class="note"><strong>交易邊界：</strong>HTTP 201 只能在兩張 JPEG 已原子落盤、checksum 已算完、SQLite transaction 已 commit 後回傳。相同 <code>Idempotency-Key</code> 重試不得建立第二位 visitor。</div>
+          </section>
+
+          <section id="rtsa">
+            <div class="eyebrow">5 · RTSA RTC code</div>
+            <h2>RTSA-Lite 在這個專案做什麼</h2>
+            <p class="lead"><code>RtsaLiteTransport</code> 是 native transport。它不負責 camera、face model、JPEG storage 或 Web；它只負責 Agora SDK lifecycle、RTC media、RTM metadata 和 callback。</p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>程式區段</th><th>RTSA SDK call</th><th>輸入</th><th>輸出 / callback</th></tr></thead>
+                <tbody>
+                  <tr><td><code>rtsa_lite_transport.cpp:55–85</code></td><td><code>agora_rtc_init</code></td><td>App ID、event handler、SDK log path。</td><td>SDK ready；error、token、user、audio、bitrate、IDR callback。</td></tr>
+                  <tr><td><code>:87–91</code></td><td><code>agora_rtc_create_connection</code> / <code>set_bwe_param</code></td><td>300 kbps min、8 Mbps max、4 Mbps start。</td><td><code>connection_id</code>。</td></tr>
+                  <tr><td><code>:93–108</code></td><td><code>agora_rtc_join_channel</code></td><td>channel、UID、RTC token、audio decode options。</td><td><code>on_join_channel_success</code>。</td></tr>
+                  <tr><td><code>:154–167</code></td><td><code>agora_rtc_send_video_data</code></td><td>一個 H.264 access unit、KEY／DELTA、fps。</td><td>0 成功；負值寫 <code>rtsa_api_failure</code>。</td></tr>
+                  <tr><td><code>:169–179</code></td><td><code>agora_rtc_send_audio_data</code></td><td>PCM S16LE、16 kHz、mono、20 ms。</td><td>SDK 內部 Opus encode 並 publish。</td></tr>
+                  <tr><td><code>:276–303</code></td><td><code>on_audio_data</code></td><td>ConvoAI remote decoded PCM。</td><td>目前寫 evidence PCM；CV75 應改送 speaker queue。</td></tr>
+                  <tr><td><code>:423–468</code></td><td>token／bitrate／keyframe callbacks</td><td>SDK 控制事件。</td><td>目前只寫 log；CV75 必須接 renewal／encoder control。</td></tr>
+                  <tr><td><code>:216–244</code></td><td>unsubscribe、logout、leave、destroy、fini</td><td>stop signal。</td><td>有順序的資源清理。</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <details open><summary>RTC init / join：目前實際程式</summary><pre>agora_rtc_event_handler_t handler{};
+handler.on_join_channel_success = &amp;on_join_channel_success;
+handler.on_token_privilege_will_expire = &amp;on_token_will_expire;
+handler.on_user_joined = &amp;on_user_joined;
+handler.on_audio_data = &amp;on_audio_data;
+handler.on_target_bitrate_changed = &amp;on_target_bitrate_changed;
+handler.on_key_frame_gen_req = &amp;on_key_frame_gen_req;
+
+agora_rtc_init(config_.app_id.c_str(), &amp;handler, &amp;service_options);
+agora_rtc_create_connection(&amp;connection_id_);
+agora_rtc_join_channel(connection_id_, config_.channel.c_str(),
+                       local_uid_, config_.token.c_str(), &amp;channel_options);</pre></details>
+            <details open><summary>RTC 送 H.264 / PCM：目前實際程式</summary><pre>video_frame_info_t video_info{};
+video_info.data_type = VIDEO_DATA_TYPE_H264;
+video_info.stream_type = VIDEO_STREAM_HIGH;
+video_info.frame_type = key_frame ? VIDEO_FRAME_KEY : VIDEO_FRAME_DELTA;
+video_info.frame_rate = static_cast&lt;video_frame_rate_e&gt;(config_.fps);
+agora_rtc_send_video_data(connection_id_, data, size, &amp;video_info);
+
+audio_frame_info_t audio_info{};
+audio_info.data_type = AUDIO_DATA_TYPE_PCM;
+agora_rtc_send_audio_data(connection_id_, pcm, pcm_bytes, &amp;audio_info);</pre></details>
+            <div class="warning"><strong>目前 gap：</strong><code>timestamp_ms</code> 參數在 transport 中被忽略；file demo 由 main 的 25 fps／20 ms pacer 控制。CV75 live source 應保留 monotonic capture timestamp，並確認 RTSA SDK frame API 是否需要額外 timestamp metadata。</div>
+
+            <h3 style="margin-top:27px">目前 N1 使用方式</h3>
+            <pre>cd /root/vlog/ces-vlog-demo/rtsa
+scripts/install_rtsa_sdk.sh
+scripts/prepare_fixtures.sh
+scripts/build.sh
+scripts/validate.sh
+scripts/start_live_demo.sh
+
+# start_live_demo.sh → run_with_agent.sh
+# 1. POST N1 /token/generate
+# 2. POST N1 /start 建立 ConvoAI worker
+# 3. 啟動 ces_vlog_rtsa_simulator
+# 4. EXIT trap POST /stop</pre>
+            <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>設定</th><th>目前值 / 用途</th></tr></thead><tbody><tr><td><code>AGORA_CHANNEL</code></td><td><code>ces-vlog-live</code></td></tr><tr><td><code>AGORA_UID</code></td><td><code>4001</code>，CV75／N1 fallback publisher。</td></tr><tr><td><code>AGORA_RTM_UID</code></td><td>目前同 4001。</td></tr><tr><td><code>AGENT_SERVER_URL</code></td><td>目前 <code>http://127.0.0.1:8081</code>；CV75 target 應透過 N1 HTTPS bootstrap，不保存 App Certificate。</td></tr><tr><td><code>RUN_SECONDS</code></td><td>live demo 預設 86400 秒。</td></tr></tbody></table></div>
+          </section>
+
+          <section id="rtm">
+            <div class="eyebrow">6 · RTSA RTM code</div>
+            <h2>RTM 是 metadata bus，不是影音通道</h2>
+            <div class="grid three">
+              <article class="card ok"><h3>Login</h3><p><code>agora_rtm_login(rtm_uid, rtm_token, handler)</code>；等待 login callback error 0。</p></article>
+              <article class="card ok"><h3>Subscribe</h3><p><code>agora_rtm_subscribe(channel)</code>；等待 subscribe result 後才視為 ready。</p></article>
+              <article class="card ok"><h3>Publish</h3><p><code>agora_rtm_publish(..., "ces-vlog-status")</code>；目前等待 publish state <code>RECEIVED</code>。</p></article>
+            </div>
+            <details open><summary>RTM login / subscribe / publish：目前實際程式</summary><pre>agora_rtm_handler_t rtm_handler{};
+rtm_handler.on_rtm_event = &amp;on_rtm_event;
+rtm_handler.on_rtm_data = &amp;on_rtm_data;
+rtm_handler.on_rtm_subscribe_result = &amp;on_rtm_subscribe_result;
+rtm_handler.on_rtm_publish_result = &amp;on_rtm_publish_result;
+
+agora_rtm_login(config_.rtm_uid.c_str(), config_.rtm_token.c_str(),
+                &amp;rtm_handler);
+agora_rtm_subscribe(config_.rtm_channel.c_str());
+
+agora_rtm_publish(config_.rtm_channel.c_str(),
+                  message.data(), message.size(), message_id,
+                  RTM_MESSAGE_TYPE_STRING, "ces-vlog-status");</pre></details>
+            <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>RTM event</th><th>建議 payload</th><th>禁止內容</th></tr></thead><tbody><tr><td><code>device.ready</code></td><td>device_id、rtc_state、camera_state、schema_version。</td><td rowspan="4">email、姓名、JPEG、embedding、完整 transcript、RTC／RTM token。</td></tr><tr><td><code>capture.state</code></td><td>registration_id、capture_type、queued／captured／uploaded。</td></tr><tr><td><code>visitor.indexed</code></td><td>registration_id、visitor_id、index_state。</td></tr><tr><td><code>label.state</code></td><td>visitor_id、label_revision、active／cleared。</td></tr></tbody></table></div>
+            <div class="warning"><strong>目前 RTM 只送 transport probe。</strong>正式 event schema 尚未實作。RTM receive callback 現在只記 sender、channel、bytes、type，不把 payload 落 JSONL，這個隱私行為應保留。</div>
+          </section>
+
+          <section id="rtsa-sequence">
+            <div class="eyebrow">7 · Sequence B</div>
+            <h2>RTSA RTC、RTM 與 ConvoAI 完整啟動時序</h2>
+            <div class="diagram"><svg viewBox="0 0 1250 900" role="img" aria-labelledby="rtsa-title rtsa-desc">
+              <title id="rtsa-title">RTSA RTC RTM and ConvoAI startup sequence</title><desc id="rtsa-desc">CV75 gets tokens from N1, starts the ConvoAI worker, initializes RTSA, joins RTC, logs into RTM, publishes media and receives ConvoAI audio.</desc>
+              <defs><marker id="arrow-rtsa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+              <style>.rtsa-msg{marker-end:url(#arrow-rtsa)}</style>
+              <rect class="actor cv" x="25" y="25" width="190" height="50" rx="9"/><text class="name" x="120" y="56" text-anchor="middle">CV75 Service</text>
+              <rect class="actor n1" x="270" y="25" width="190" height="50" rx="9"/><text class="name" x="365" y="56" text-anchor="middle">N1 HTTPS API</text>
+              <rect class="actor cv" x="515" y="25" width="190" height="50" rx="9"/><text class="name" x="610" y="56" text-anchor="middle">RTSA-Lite SDK</text>
+              <rect class="actor cloud" x="760" y="25" width="190" height="50" rx="9"/><text class="name" x="855" y="56" text-anchor="middle">Agora RTC / RTM</text>
+              <rect class="actor cloud" x="1005" y="25" width="215" height="50" rx="9"/><text class="name" x="1112" y="56" text-anchor="middle">ConvoAI Agent</text>
+              <line class="life" x1="120" y1="75" x2="120" y2="860"/><line class="life" x1="365" y1="75" x2="365" y2="860"/><line class="life" x1="610" y1="75" x2="610" y2="860"/><line class="life" x1="855" y1="75" x2="855" y2="860"/><line class="life" x1="1112" y1="75" x2="1112" y2="860"/>
+              <text class="phase" x="25" y="112">BOOTSTRAP</text>
+              <line class="msg green rtsa-msg" x1="120" y1="145" x2="365" y2="145"/><text x="242" y="136" text-anchor="middle">HTTPS token request · UID 4001</text>
+              <line class="msg green rtsa-msg" x1="365" y1="182" x2="1112" y2="182"/><text x="738" y="173" text-anchor="middle">start voice_assistant worker</text>
+              <line class="msg ret green rtsa-msg" x1="365" y1="219" x2="120" y2="219"/><text class="label" x="242" y="210" text-anchor="middle">app ID + RTC / RTM tokens</text>
+              <text class="phase" x="25" y="270">RTC</text>
+              <line class="msg amber rtsa-msg" x1="120" y1="303" x2="610" y2="303"/><text x="365" y="294" text-anchor="middle">agora_rtc_init + create_connection</text>
+              <line class="msg violet rtsa-msg" x1="610" y1="340" x2="855" y2="340"/><text x="732" y="331" text-anchor="middle">join ces-vlog-live / UID 4001</text>
+              <line class="msg ret violet rtsa-msg" x1="855" y1="377" x2="610" y2="377"/><text class="label" x="732" y="368" text-anchor="middle">on_join_channel_success</text>
+              <text class="phase" x="25" y="428">RTM</text>
+              <line class="msg violet rtsa-msg" x1="610" y1="461" x2="855" y2="461"/><text x="732" y="452" text-anchor="middle">rtm_login(uid, token)</text>
+              <line class="msg ret violet rtsa-msg" x1="855" y1="498" x2="610" y2="498"/><text class="label" x="732" y="489" text-anchor="middle">RTM login event · error 0</text>
+              <line class="msg violet rtsa-msg" x1="610" y1="535" x2="855" y2="535"/><text x="732" y="526" text-anchor="middle">rtm_subscribe(channel)</text>
+              <line class="msg violet rtsa-msg" x1="610" y1="572" x2="855" y2="572"/><text x="732" y="563" text-anchor="middle">publish ces-vlog-status</text>
+              <text class="phase" x="25" y="623">MEDIA</text>
+              <line class="msg amber rtsa-msg" x1="120" y1="656" x2="610" y2="656"/><text x="365" y="647" text-anchor="middle">H.264 AU + PCM 20 ms</text>
+              <line class="msg violet rtsa-msg" x1="610" y1="693" x2="855" y2="693"/><text x="732" y="684" text-anchor="middle">send_video_data / send_audio_data</text>
+              <line class="msg violet rtsa-msg" x1="855" y1="730" x2="1112" y2="730"/><text x="983" y="721" text-anchor="middle">conversation input</text>
+              <line class="msg ret violet rtsa-msg" x1="1112" y1="767" x2="610" y2="767"/><text class="label" x="861" y="758" text-anchor="middle">decoded remote PCM callback</text>
+              <line class="msg ret amber rtsa-msg" x1="610" y1="804" x2="120" y2="804"/><text class="label" x="365" y="795" text-anchor="middle">enqueue speaker PCM</text>
+              <line class="msg green rtsa-msg" x1="120" y1="841" x2="365" y2="841"/><text x="242" y="832" text-anchor="middle">token renew request when needed</text>
+            </svg></div>
+          </section>
+
+          <section id="capture">
+            <div class="eyebrow">8 · CV75 media integration</div>
+            <h2>Camera frame 必須分兩支；RTM 不在影音路徑</h2>
+            <div class="grid two">
+              <article class="card target"><h3>Video branch A · RTC live</h3><ol><li>CV75 camera 產生 YUV／RGB frame。</li><li>RetinaFace／FaceNet 取得 box 與 label。</li><li>在 frame 疊加 box、label、confidence、timecode。</li><li>H.264 encoder 產生完整 access unit。</li><li>video queue → <code>send_h264()</code> → RTC。</li></ol></article>
+              <article class="card target"><h3>Video branch B · Registration</h3><ol><li>同一 camera pipeline 保留未疊字 clean frame。</li><li>收到 capture command 時選擇當下合格 frame。</li><li>分別產生 full-body／portrait JPEG。</li><li>加 capture timestamp／checksum。</li><li>HTTPS multipart 上傳 N1；不離開 RTC。</li></ol></article>
+              <article class="card target"><h3>Audio uplink</h3><ol><li>CV75 mic capture native format。</li><li>AEC／AGC／NS（依 BSP 能力）。</li><li>轉 S16LE、16 kHz、mono。</li><li>每 20 ms 組 640 bytes。</li><li>audio queue → <code>send_pcm16()</code>。</li></ol></article>
+              <article class="card target"><h3>Audio downlink</h3><ol><li>RTSA <code>on_audio_data</code> 收 remote decoded PCM。</li><li>辨識為 ConvoAI runtime UID，不硬編碼 UID。</li><li>copy 到 bounded speaker queue。</li><li>audio output thread 播放。</li><li>實際 playback PCM 作 AEC reference。</li></ol></article>
+            </div>
+            <div class="warning"><strong>目前程式不是這樣：</strong>現在 video/audio 由 file pacer 產生；ConvoAI PCM 寫入 evidence file；bitrate／IDR callback 只記 log。CV75 上板必須新增硬體 adapter 與 callback handoff。</div>
+
+            <h3 style="margin-top:27px">建議的 C++ glue contract（尚未實作）</h3>
+            <pre>struct EncodedAccessUnit {
+  const uint8_t* data;
+  size_t size;
+  bool is_idr;
+  int64_t capture_monotonic_ms;
+};
+
+// Encoder callback thread: copy/ref-count quickly, never block on network.
+void Cv75Pipeline::on_h264(const EncodedAccessUnit&amp; au) {
+  video_queue.push_bounded(au);  // overflow: drop old delta, request new IDR
+}
+
+// RTSA sender thread.
+void MediaPump::send_video_loop() {
+  while (running) {
+    auto au = video_queue.pop();
+    transport.send_h264(au.data, au.size, au.is_idr,
+                        au.capture_monotonic_ms);
+  }
+}
+
+// Audio capture callback: exactly 640 bytes after conversion.
+void Cv75Audio::on_pcm20ms(const uint8_t* pcm640) {
+  audio_queue.push_bounded_copy(pcm640, 640);
+}
+
+// RTSA remote audio callback must enqueue; do not write/flush file here.
+void ConvoAudioSink::on_pcm(const void* data, size_t size, uint32_t uid) {
+  speaker_queue.push_bounded_copy(data, size);
+}</pre>
+            <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>RTSA callback</th><th>目前行為</th><th>CV75 要接的實際控制</th></tr></thead><tbody><tr><td><code>on_target_bitrate_changed</code></td><td>只寫 <code>rtsa_target_bitrate</code>。</td><td>post 到 encoder control thread，限幅後 set bitrate；成功再寫 event。</td></tr><tr><td><code>on_key_frame_gen_req</code></td><td>只寫 <code>rtsa_keyframe_requested</code>。</td><td>post force-IDR；下一個 IDR 重送 SPS／PPS；記 request-to-IDR latency。</td></tr><tr><td><code>on_token_privilege_will_expire</code></td><td>只寫 event。</td><td>通知 renewal worker，HTTPS 取得 token，再呼叫 <code>agora_rtc_renew_token()</code>；callback 內不做 HTTP。</td></tr><tr><td><code>on_audio_data</code></td><td>同步 write + flush PCM file。</td><td>只 copy 到 speaker queue；file evidence 變成可選 tee。</td></tr></tbody></table></div>
+          </section>
+
+          <section id="capture-sequence">
+            <div class="eyebrow">9 · Sequence C</div>
+            <h2>CV75 採集、RTC publish、ConvoAI playback 時序</h2>
+            <div class="diagram"><svg viewBox="0 0 1280 930" role="img" aria-labelledby="capture-title capture-desc">
+              <title id="capture-title">CV75 media capture integration sequence</title><desc id="capture-desc">Camera frames pass through face overlay and encoder into RTSA video send, microphone PCM goes to audio send, and ConvoAI PCM returns to the speaker queue.</desc>
+              <defs><marker id="arrow-cap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs><style>.cap-msg{marker-end:url(#arrow-cap)}</style>
+              <rect class="actor cv" x="20" y="25" width="175" height="50" rx="9"/><text class="name" x="108" y="56" text-anchor="middle">Camera / Mic</text>
+              <rect class="actor cv" x="225" y="25" width="175" height="50" rx="9"/><text class="name" x="312" y="56" text-anchor="middle">Face / Overlay</text>
+              <rect class="actor cv" x="430" y="25" width="175" height="50" rx="9"/><text class="name" x="518" y="56" text-anchor="middle">Encoder / Audio DSP</text>
+              <rect class="actor cv" x="635" y="25" width="175" height="50" rx="9"/><text class="name" x="722" y="56" text-anchor="middle">Bounded Queues</text>
+              <rect class="actor cv" x="840" y="25" width="175" height="50" rx="9"/><text class="name" x="928" y="56" text-anchor="middle">RTSA Transport</text>
+              <rect class="actor cloud" x="1045" y="25" width="210" height="50" rx="9"/><text class="name" x="1150" y="56" text-anchor="middle">Agora / ConvoAI</text>
+              <line class="life" x1="108" y1="75" x2="108" y2="890"/><line class="life" x1="312" y1="75" x2="312" y2="890"/><line class="life" x1="518" y1="75" x2="518" y2="890"/><line class="life" x1="722" y1="75" x2="722" y2="890"/><line class="life" x1="928" y1="75" x2="928" y2="890"/><line class="life" x1="1150" y1="75" x2="1150" y2="890"/>
+              <text class="phase" x="20" y="112">VIDEO · EACH FRAME</text>
+              <line class="msg amber cap-msg" x1="108" y1="145" x2="312" y2="145"/><text x="210" y="136" text-anchor="middle">clean YUV / RGB</text>
+              <line class="msg amber cap-msg" x1="312" y1="182" x2="518" y2="182"/><text x="415" y="173" text-anchor="middle">annotated frame</text>
+              <line class="msg amber cap-msg" x1="518" y1="219" x2="722" y2="219"/><text x="620" y="210" text-anchor="middle">H.264 AU + is_idr</text>
+              <line class="msg amber cap-msg" x1="722" y1="256" x2="928" y2="256"/><text x="825" y="247" text-anchor="middle">send_h264()</text>
+              <line class="msg violet cap-msg" x1="928" y1="293" x2="1150" y2="293"/><text x="1039" y="284" text-anchor="middle">RTC H.264</text>
+              <text class="phase" x="20" y="344">AUDIO · EVERY 20 MS</text>
+              <line class="msg amber cap-msg" x1="108" y1="377" x2="518" y2="377"/><text x="313" y="368" text-anchor="middle">native PCM → AEC / resample</text>
+              <line class="msg amber cap-msg" x1="518" y1="414" x2="722" y2="414"/><text x="620" y="405" text-anchor="middle">S16LE 16k mono · 640 B</text>
+              <line class="msg amber cap-msg" x1="722" y1="451" x2="928" y2="451"/><text x="825" y="442" text-anchor="middle">send_pcm16()</text>
+              <line class="msg violet cap-msg" x1="928" y1="488" x2="1150" y2="488"/><text x="1039" y="479" text-anchor="middle">RTC Opus → ConvoAI</text>
+              <text class="phase" x="20" y="539">CONVOAI RETURN</text>
+              <line class="msg ret violet cap-msg" x1="1150" y1="572" x2="928" y2="572"/><text class="label" x="1039" y="563" text-anchor="middle">on_audio_data PCM</text>
+              <line class="msg ret amber cap-msg" x1="928" y1="609" x2="722" y2="609"/><text class="label" x="825" y="600" text-anchor="middle">speaker queue copy</text>
+              <line class="msg ret amber cap-msg" x1="722" y1="646" x2="108" y2="646"/><text class="label" x="415" y="637" text-anchor="middle">audio output + AEC reference</text>
+              <text class="phase" x="20" y="697">NETWORK CONTROL</text>
+              <line class="msg ret violet cap-msg" x1="1150" y1="730" x2="928" y2="730"/><text class="label" x="1039" y="721" text-anchor="middle">target bitrate</text>
+              <line class="msg ret amber cap-msg" x1="928" y1="767" x2="518" y2="767"/><text class="label" x="723" y="758" text-anchor="middle">encoder set bitrate</text>
+              <line class="msg ret violet cap-msg" x1="1150" y1="804" x2="928" y2="804"/><text class="label" x="1039" y="795" text-anchor="middle">key-frame request</text>
+              <line class="msg ret amber cap-msg" x1="928" y1="841" x2="518" y2="841"/><text class="label" x="723" y="832" text-anchor="middle">force IDR + SPS/PPS</text>
+              <line class="msg amber cap-msg" x1="518" y1="878" x2="722" y2="878"/><text x="620" y="869" text-anchor="middle">next IDR AU</text>
+            </svg></div>
+            <div class="note"><strong>Queue policy：</strong>video overflow 時丟最舊 delta frame、保留最新 IDR／SPS／PPS並請求新 IDR；audio queue 不可無限累積，記錄 overrun／underrun。RTSA callback thread 不能被 JPEG、HTTP、disk flush 或 speaker write 阻塞。</div>
+          </section>
+
+          <section id="web">
+            <div class="eyebrow">10 · Web code</div>
+            <h2>Web 只做 RTC subscribe 與 N1 REST UI</h2>
+            <div class="table-wrap"><table><thead><tr><th>功能</th><th>目前程式</th><th>目前真實行為</th><th>目標修改</th></tr></thead><tbody>
+              <tr><td>RTC 設定</td><td><code>app.js:5–11</code></td><td>channel <code>ces-vlog-live</code>、publisher UID 4001、HTTPS 時走 same-origin <code>/api/token/generate</code>。</td><td>保留。</td></tr>
+              <tr><td>Token</td><td><code>app.js:69–85</code></td><td>真的 POST token API。</td><td>保留；N1 TLS gateway 不回 App Certificate。</td></tr>
+              <tr><td>RTC join</td><td><code>app.js:124–204</code></td><td>create H.264 client、join、token renew。</td><td>保留。</td></tr>
+              <tr><td>Video subscribe</td><td><code>app.js:99–113</code></td><td>只播放 remote UID 4001 video。</td><td>保留。</td></tr>
+              <tr><td>Audio subscribe</td><td><code>app.js:115–120</code></td><td>播放 remote audio；非 4001 視為 ConvoAI 顯示。</td><td>加 remote UID / role mapping，不能只靠「不是 4001」。</td></tr>
+              <tr><td>訪客 submit</td><td><code>app.js</code> registration handler</td><td>POST registration/consent，保存 reg/token 至 tab session。</td><td><span class="state ok">已完成</span></td></tr>
+              <tr><td>拍照</td><td><code>app.js</code> capture handler</td><td>擷取 Agora RTC video frame、建立 capture revision、上傳 JPEG。</td><td><span class="state ok">Web simulator 完成</span></td></tr>
+              <tr><td>刪除</td><td><code>app.js</code> Vlog handler</td><td>DELETE Visitor API；只有 job completed 才顯示刪除完成。</td><td><span class="state ok">已完成</span></td></tr>
+            </tbody></table></div>
+            <div class="truth"><strong>重要：</strong>現在畫面上的 face box／label 是 HTML DOM overlay，SDK fixture 本身沒有 CV75 人臉標籤。正式 CV75 要在 H.264 encode 前把 box／label burn into frame，Web 才能證明拉到的是「CV75 已標示的流」。</div>
+
+            <h3 style="margin-top:27px">Web 已實作 REST 呼叫摘要</h3>
+            <pre>async function createRegistration(form) {
+  return fetch("/api/registrations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      display_name: form.display_name.value.trim(),
+      email: form.email.value.trim(),
+      consent: {
+        photo_allowed: true,
+        vlog_allowed: true,
+        notice_version: "ces-demo-2026-12-01",
+        notice_sha256: "fb1abe..."
+      }
+    })
+  }).then(assertJsonOk);
+}
+
+async function requestCapture(registrationId, captureTypes) {
+  // Browser calls N1 only. N1 calls CV75 server-to-server.
+  return fetch(`/api/registrations/${registrationId}/captures`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ capture_types: captureTypes })
+  }).then(assertJsonOk);
+}
+
+async function deleteVisitor(visitorId, deletionToken) {
+  return fetch(`/api/visitors/${visitorId}`, {
+    method: "DELETE",
+    headers: { "X-Deletion-Token": deletionToken }
+  })
+    .then(assertJsonOk);
+}</pre>
+          </section>
+
+          <section id="web-sequence">
+            <div class="eyebrow">11 · Sequence D</div>
+            <h2>Web RTC 拉流與 REST 登記是兩條獨立時序</h2>
+            <div class="diagram"><svg viewBox="0 0 1240 840" role="img" aria-labelledby="web-title web-desc">
+              <title id="web-title">Web RTC subscribe and registration REST sequence</title><desc id="web-desc">The browser gets an RTC token from N1 and subscribes to CV75 video through Agora, while visitor registration uses a separate N1 REST API.</desc>
+              <defs><marker id="arrow-web" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs><style>.web-msg{marker-end:url(#arrow-web)}</style>
+              <rect class="actor web" x="30" y="25" width="190" height="50" rx="9"/><text class="name" x="125" y="56" text-anchor="middle">Browser app.js</text>
+              <rect class="actor n1" x="280" y="25" width="190" height="50" rx="9"/><text class="name" x="375" y="56" text-anchor="middle">N1 HTTPS API</text>
+              <rect class="actor cloud" x="530" y="25" width="190" height="50" rx="9"/><text class="name" x="625" y="56" text-anchor="middle">Agora RTC</text>
+              <rect class="actor cv" x="780" y="25" width="190" height="50" rx="9"/><text class="name" x="875" y="56" text-anchor="middle">CV75 UID 4001</text>
+              <rect class="actor store" x="1030" y="25" width="180" height="50" rx="9"/><text class="name" x="1120" y="56" text-anchor="middle">N1 Storage</text>
+              <line class="life" x1="125" y1="75" x2="125" y2="800"/><line class="life" x1="375" y1="75" x2="375" y2="800"/><line class="life" x1="625" y1="75" x2="625" y2="800"/><line class="life" x1="875" y1="75" x2="875" y2="800"/><line class="life" x1="1120" y1="75" x2="1120" y2="800"/>
+              <text class="phase" x="30" y="112">RTC SUBSCRIBE</text>
+              <line class="msg blue web-msg" x1="125" y1="145" x2="375" y2="145"/><text x="250" y="136" text-anchor="middle">POST /api/token/generate</text>
+              <line class="msg ret green web-msg" x1="375" y1="182" x2="125" y2="182"/><text class="label" x="250" y="173" text-anchor="middle">appId + subscriber token</text>
+              <line class="msg violet web-msg" x1="125" y1="219" x2="625" y2="219"/><text x="375" y="210" text-anchor="middle">Agora Web SDK join(channel, webUid)</text>
+              <line class="msg violet web-msg" x1="875" y1="256" x2="625" y2="256"/><text x="750" y="247" text-anchor="middle">publish H.264 + audio</text>
+              <line class="msg ret violet web-msg" x1="625" y1="293" x2="125" y2="293"/><text class="label" x="375" y="284" text-anchor="middle">user-published UID 4001</text>
+              <line class="msg violet web-msg" x1="125" y1="330" x2="625" y2="330"/><text x="375" y="321" text-anchor="middle">subscribe(video / audio)</text>
+              <line class="msg ret violet web-msg" x1="625" y1="367" x2="125" y2="367"/><text class="label" x="375" y="358" text-anchor="middle">videoTrack.play / audioTrack.play</text>
+              <text class="phase" x="30" y="418">REGISTRATION REST · INDEPENDENT OF RTC</text>
+              <line class="msg blue web-msg" x1="125" y1="451" x2="375" y2="451"/><text x="250" y="442" text-anchor="middle">POST /api/registrations</text>
+              <line class="msg green web-msg" x1="375" y1="488" x2="1120" y2="488"/><text x="748" y="479" text-anchor="middle">persist registration + consent</text>
+              <line class="msg ret green web-msg" x1="375" y1="525" x2="125" y2="525"/><text class="label" x="250" y="516" text-anchor="middle">registration_id</text>
+              <line class="msg blue web-msg" x1="125" y1="562" x2="375" y2="562"/><text x="250" y="553" text-anchor="middle">POST /captures</text>
+              <line class="msg amber web-msg" x1="375" y1="599" x2="875" y2="599"/><text x="625" y="590" text-anchor="middle">N1 → CV75 HTTPS capture command</text>
+              <line class="msg amber web-msg" x1="875" y1="636" x2="375" y2="636"/><text x="625" y="627" text-anchor="middle">CV75 → N1 JPEG upload</text>
+              <line class="msg green web-msg" x1="375" y1="673" x2="1120" y2="673"/><text x="748" y="664" text-anchor="middle">store + index + Vlog tracking</text>
+              <line class="msg blue web-msg" x1="125" y1="710" x2="375" y2="710"/><text x="250" y="701" text-anchor="middle">GET registration status</text>
+              <line class="msg ret green web-msg" x1="375" y1="747" x2="125" y2="747"/><text class="label" x="250" y="738" text-anchor="middle">visitor_id + indexed</text>
+              <text class="label" x="625" y="792" text-anchor="middle">RTC connection never leaves during registration</text>
+            </svg></div>
+          </section>
+
+          <section id="storage">
+            <div class="eyebrow">12 · N1 storage</div>
+            <h2>資料與擷取畫面的明確落點</h2>
+            <p class="lead">Demo 使用可設定的 <code>CES_VLOG_DATA_ROOT</code>，N1 預設定為 <code>/home/lychee/ces-vlog-data</code>；正式 appliance 可改成 <code>/var/lib/ces-vlog</code>。SQLite 與 object layout 已由 <code>n1-service</code> 建立。完整欄位、狀態與 delete contract 見 <a href="data-model.html">Visitor Data Model</a>。</p>
+            <pre>/home/lychee/ces-vlog-data/
+├── db/
+│   └── ces_vlog.sqlite3
+├── objects/
+│   └── vis_01.../
+│       ├── captures/
+│       │   ├── full_body/cap_01....jpg
+│       │   └── portrait/cap_01....jpg
+│       ├── embeddings/
+│       │   └── emb_01....bin
+│       ├── tracking/
+│       │   └── events.jsonl
+│       ├── clips/
+│       │   ├── clip-001.mp4
+│       │   └── clip-002.mp4
+│       └── vlog/
+│           ├── vlog_01....json
+│           └── vlog_01....mp4
+├── tmp/                              # upload temp; atomic rename after checksum
+├── trash/                            # deletion transaction 中間態
+├── config/                           # service secret + device key, mode 0600
+└── logs/visitor-service.jsonl        # metadata only</pre>
+            <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>SQLite table</th><th>核心欄位</th><th>檔案對應</th></tr></thead><tbody><tr><td><code>registrations / consent_records</code></td><td>registration_id、PII、notice hash、state、deletion hash。</td><td>無 PII sidecar。</td></tr><tr><td><code>visitors / capture_requests</code></td><td>visitor_id、revision、active/state、captured_at。</td><td>兩種 revisioned JPEG。</td></tr><tr><td><code>media_objects</code></td><td>kind、relative_path、MIME、bytes、SHA-256、lifecycle。</td><td>所有 binary/object manifest。</td></tr><tr><td><code>embeddings / tracking_events / clips / vlogs</code></td><td>模型、時間區間、score、render state。</td><td>embedding、tracking、clips、timeline、final。</td></tr><tr><td><code>deletion_jobs / deletion_items</code></td><td>subject hash、state、counts、bytes、checksums。</td><td><code>trash/</code> transaction 與 purge result。</td></tr></tbody></table></div>
+            <div class="grid two" style="margin-top:14px"><article class="card target"><h3>寫入規則</h3><ul><li>Upload 先寫 <code>tmp/</code>。</li><li>限制 MIME／尺寸／檔案大小。</li><li>計算 SHA-256、fsync、atomic rename。</li><li>最後 commit SQLite transaction。</li><li>commit 後才回 HTTP 201。</li></ul></article><article class="card target"><h3>刪除規則</h3><ul><li>DELETE 先建立 deletion job。</li><li>DB 標記不可再查。</li><li>整個 visitor 目錄移到 <code>trash/</code>。</li><li>背景 purge 並記 deleted paths。</li><li>Web 收到 completed 才顯示「已刪除」。</li></ul></article></div>
+          </section>
+
+          <section id="end-to-end">
+            <div class="eyebrow">13 · Full chain</div>
+            <h2>整個鏈路逐步細節</h2>
+            <ol class="flow">
+              <li><div><strong>N1 開機</strong><span>TLS gateway、token／agent service、registration／Visitor service、Vlog service、storage database 啟動。</span></div></li>
+              <li><div><strong>CV75 開機</strong><span>Camera、face pipeline、H.264 encoder、mic、speaker、device HTTPS service 啟動。</span></div></li>
+              <li><div><strong>CV75 bootstrap</strong><span>透過 N1 HTTPS 取得 App ID 與短效 RTC／RTM token；App Certificate 永遠留在 N1。</span></div></li>
+              <li><div><strong>ConvoAI worker</strong><span>N1 建立 voice_assistant worker；worker runtime ID／remote UID 寫 metadata log，不硬編碼。</span></div></li>
+              <li><div><strong>RTSA RTC join</strong><span>CV75 以 UID 4001 加入 <code>ces-vlog-live</code>，auto subscribe audio 以接收 ConvoAI PCM。</span></div></li>
+              <li><div><strong>RTSA RTM ready</strong><span>同一 RTSA SDK lifecycle login、subscribe channel，publish device.ready metadata。</span></div></li>
+              <li><div><strong>即時視頻</strong><span>Camera clean frame → face detection／label → overlay → H.264 AU → queue → <code>agora_rtc_send_video_data</code>。</span></div></li>
+              <li><div><strong>即時音訊</strong><span>Mic → AEC／AGC → 16 kHz mono 20 ms PCM → queue → <code>agora_rtc_send_audio_data</code>。</span></div></li>
+              <li><div><strong>ConvoAI 回覆</strong><span>RTSA <code>on_audio_data</code> → speaker queue → CV75 speaker；playback PCM 餵 AEC reference。</span></div></li>
+              <li><div><strong>Browser 開 Web</strong><span>從 N1 HTTPS 取得 HTML、CSS、app.js 與本地 Agora Web SDK。</span></div></li>
+              <li><div><strong>Browser RTC join</strong><span>POST same-origin token API，建立 H.264 Web client，join 相同 channel，訂閱 UID 4001。</span></div></li>
+              <li><div><strong>訪客填表</strong><span>Web POST N1 registration API；N1 保存 consent snapshot 並回 registration ID。</span></div></li>
+              <li><div><strong>訪客按拍照</strong><span>Web POST N1 capture API；Web 不使用筆電 camera，也不直接呼叫 CV75。</span></div></li>
+              <li><div><strong>N1 命令 CV75</strong><span>N1 server-to-server HTTPS 請求 CV75 擷取 full-body／portrait。</span></div></li>
+              <li><div><strong>CV75 擷取</strong><span>從 clean camera branch 選 frame、JPEG encode；RTC video／audio／ConvoAI 不重啟。</span></div></li>
+              <li><div><strong>CV75 上傳</strong><span>以相同 registration ID multipart POST 兩張 JPEG 與 metadata 到 N1。</span></div></li>
+              <li><div><strong>N1 落盤</strong><span>tmp → checksum → atomic rename → SQLite transaction → Visitor ID。</span></div></li>
+              <li><div><strong>Face index / label</strong><span>N1 建 embedding；回傳 visitor ID。label update 可用 device HTTPS 或 RTM metadata，但不得傳 email／照片。</span></div></li>
+              <li><div><strong>Vlog tracking</strong><span>N1 以 Visitor embedding 在 C0 全天視頻找片段，保存 events、clips、timeline、final.mp4。</span></div></li>
+              <li><div><strong>Web 查 Vlog</strong><span>GET Visitor／Vlog API，播放 N1 的 final.mp4；RTC live 與 Vlog file 是不同來源。</span></div></li>
+              <li><div><strong>訪客刪除</strong><span>DELETE Visitor API；N1 移除 registration、captures、embedding、tracking、clips、final Vlog，再回 completed。</span></div></li>
+            </ol>
+          </section>
+
+          <section id="changes">
+            <div class="eyebrow">14 · Implementation status</div>
+            <h2>已完成項目與仍需 CV75 移植的代碼</h2>
+            <div class="table-wrap"><table><thead><tr><th>檔案 / 新模組</th><th>需要做什麼</th><th>驗收輸出</th></tr></thead><tbody>
+              <tr><td><code>web/assets/app.js</code></td><td>已新增 registration、RTC frame capture/upload、loadVlog、deleteVisitor；已移除假 success。</td><td><span class="state ok">已實作並經 N1 gateway smoke test</span></td></tr>
+              <tr><td><code>web/https_server.js</code> / <code>local_demo_server.js</code></td><td>token／agent → :8081；registration／Visitor／Vlog → :8082。</td><td><span class="state ok">已實作</span></td></tr>
+              <tr><td><code>n1-service/</code></td><td>REST、SQLite schema、atomic storage、CV75 upload、idempotency、delete job、Vlog status。</td><td><span class="state ok">已實作並部署 N1</span></td></tr>
+              <tr><td><code>rtsa/include/simulator/transport.h</code></td><td>注入 AudioSink、EncoderControl、TokenRenewalNotifier；定義 callback thread contract。</td><td>transport 不直接寫 speaker／encoder／HTTP。</td></tr>
+              <tr><td><code>rtsa/src/rtsa_lite_transport.cpp</code></td><td>ConvoAI PCM tee 到 AudioSink；bitrate／IDR callback post control；token expiry 通知 worker；保留 metadata logs。</td><td>CV75 speaker、弱網、token renewal 通過。</td></tr>
+              <tr><td><code>rtsa/platform/cv75/</code>（新增）</td><td>Camera、overlay、H.264 encoder、snapshot JPEG、mic、speaker、AEC、boot service adapter。</td><td>實體影音取代 fixture，RTC contract 不變。</td></tr>
+              <tr><td><code>rtsa/src/main.cpp</code></td><td>保留 file demo；另建 <code>cv75_main.cpp</code> 或 source factory，hardware callback + bounded queue 取代 file pacer。</td><td>N1 file baseline 與 CV75 runtime 可分別建置。</td></tr>
+            </tbody></table></div>
+          </section>
+
+          <section id="acceptance">
+            <div class="eyebrow">15 · Acceptance</div>
+            <h2>完整鏈路最少要通過這些案例</h2>
+            <div class="grid two">
+              <article class="card"><h3>HTTPS / storage</h3><ul class="checklist todo"><li>Browser 所有 REST 都是 same-origin HTTPS。</li><li>相同 registration ID 重試不重複建立 visitor。</li><li>兩張 JPEG checksum 與檔案實際存在。</li><li>HTTP 201 前 SQLite 與檔案均已 commit。</li><li>DELETE 後 API、檔案與 Vlog 均不可再取得。</li></ul></article>
+              <article class="card"><h3>RTC / RTM / media</h3><ul class="checklist todo"><li>CV75 開機自動以 UID 4001 publish。</li><li>Web 真正顯示 CV75 annotated H.264。</li><li>Mic → ConvoAI → speaker 可連續對話。</li><li>RTM 雙向、payload 不落工程 log。</li><li>拍照、upload、N1 暫離線均不讓 RTC leave。</li></ul></article>
+              <article class="card"><h3>Encoder control</h3><ul class="checklist todo"><li>target bitrate callback 真正改 encoder。</li><li>key-frame request 後產生 IDR + SPS/PPS。</li><li>queue overflow 有 counter 且不無限增長。</li><li>capture timestamp 單調，A/V pacing 穩定。</li></ul></article>
+              <article class="card"><h3>Observability</h3><ul class="checklist todo"><li>RTC UID、RTM UID、ConvoAI remote UID 有 log。</li><li>registration ID ↔ visitor ID ↔ storage paths 可追。</li><li>log 不含 token、email、姓名、JPEG、RTM payload。</li><li>4 小時 soak 無 memory／FD 持續成長。</li></ul></article>
+            </div>
+            <div class="note"><strong>相關本地文件：</strong><a href="architecture.html">architecture.html</a>、<a href="../rtsa/docs/IMPLEMENTATION_PLAN.zh-TW.md">RTSA implementation plan</a>、<a href="../rtsa/docs/VALIDATION.zh-TW.md">N1 validation</a>。本手冊是 repository 內本地 HTML，不需要部署為 N1 Web URL。</div>
+          </section>
+        </main>
+      </div>
+      <footer class="footer">CES Vlog Demo · Local HTTPS / RTSA / CV75 / Web integration handbook · self-contained HTML</footer>
+    </div>
+  </body>
+</html>

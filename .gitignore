@@ -1,0 +1,25 @@
+.DS_Store
+.superdesign/
+
+# RTSA build/runtime artifacts
+/rtsa/build/
+/rtsa/vendor/
+/rtsa/logs/
+/rtsa/evidence/
+/rtsa/run/
+/rtsa/config/runtime.env
+/rtsa/fixtures/*.h264
+/rtsa/fixtures/*.pcm
+/rtsa/fixtures/manifest.json
+
+# Web runtime artifacts and optional media
+/web/certs/
+/web/run/
+/web/media/*.mp4
+!/web/media/.gitkeep
+
+# N1 Visitor service runtime artifacts
+/n1-service/__pycache__/
+/n1-service/tests/__pycache__/
+/n1-service/run/
+/n1-service/*.sqlite3*

@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CES Vlog · Visitor Data Model & Backend Plan</title>
+  <style>
+    :root{--bg:#0b0e13;--panel:#121722;--panel2:#171e2b;--line:#2a3445;--text:#e9eef8;--muted:#9ba8bb;--blue:#56a8ff;--green:#54d89a;--amber:#ffc766;--red:#ff7781;--code:#0a0d12}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(circle at 80% 0,#14243b 0,transparent 30%),var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}a{color:var(--blue)}code,pre{font-family:"SFMono-Regular",Consolas,monospace}code{color:#b9dcff}.shell{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1500px;margin:auto}.side{position:sticky;top:0;height:100vh;padding:28px 20px;border-right:1px solid var(--line);background:rgba(9,12,17,.88);backdrop-filter:blur(14px)}.brand{font-weight:800;font-size:18px}.brand small{display:block;color:var(--muted);font-weight:500;font-size:11px;letter-spacing:.08em}.side nav{display:grid;gap:4px;margin-top:28px}.side nav a{padding:7px 10px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:13px}.side nav a:hover{background:var(--panel2);color:var(--text)}main{min-width:0;padding:48px clamp(24px,5vw,76px) 90px}.hero{padding-bottom:30px;border-bottom:1px solid var(--line)}.eyebrow{color:var(--blue);font-size:12px;font-weight:800;letter-spacing:.16em}.hero h1{max-width:900px;margin:10px 0;font-size:clamp(34px,5vw,64px);line-height:1.02;letter-spacing:-.045em}.lead{max-width:950px;color:var(--muted);font-size:18px}.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.badge,.state{padding:4px 9px;border-radius:999px;font-size:11px;font-weight:800}.done{color:var(--green);background:#123326}.planned{color:var(--amber);background:#3a2c12}.blocked{color:var(--red);background:#3a171b}section{padding-top:58px}h2{margin:0 0 8px;font-size:30px;letter-spacing:-.025em}h3{margin:0 0 8px;font-size:18px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}.card,.note,.diagram{border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,var(--panel),#10151e);padding:18px}.card p,.note{color:var(--muted)}.card strong{color:var(--text)}.note{margin-top:16px}.note strong{color:var(--amber)}.truth{border-left:3px solid var(--green)}.warning{border-left:3px solid var(--amber)}.table-wrap{overflow:auto;margin-top:18px;border:1px solid var(--line);border-radius:13px}table{width:100%;border-collapse:collapse;min-width:760px;background:var(--panel)}th,td{padding:11px 13px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:#cbd6e6;background:#171e2a;font-size:12px;letter-spacing:.04em}td{color:var(--muted)}td strong{color:var(--text)}tr:last-child td{border-bottom:0}pre{overflow:auto;margin:14px 0 0;padding:17px;border:1px solid #202a39;border-radius:11px;background:var(--code);color:#cbd7e9;font-size:12px;line-height:1.6}.diagram{overflow:auto;margin-top:18px;padding:12px}.diagram svg{display:block;min-width:930px;width:100%;height:auto}.node{fill:#171f2c;stroke:#42516a;stroke-width:1.5}.node-db{fill:#102a24;stroke:#3a9471}.node-future{fill:#302511;stroke:#a67c2e}.svg-title{fill:#f1f5fb;font-size:15px;font-weight:700}.svg-copy{fill:#aebbd0;font-size:11px}.arrow{stroke:#5aaeff;stroke-width:2;marker-end:url(#arrow)}.arrow-green{stroke:#55d99b;stroke-width:2;marker-end:url(#arrowGreen)}.dash{stroke-dasharray:7 6}.legend{display:flex;gap:16px;color:var(--muted);font-size:12px;margin:10px 5px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--green)}.dot.future{background:var(--amber)}.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:18px}.flow div{position:relative;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted)}.flow div:not(:last-child):after{content:"→";position:absolute;right:-12px;top:38%;z-index:2;color:var(--blue);font-weight:800}.flow b{display:block;color:var(--text)}.api{border-left:3px solid var(--blue)}.footer{margin-top:65px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}@media(max-width:980px){.shell{display:block}.side{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line)}.side nav{grid-template-columns:repeat(2,1fr)}main{padding-top:30px}.grid{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow div:not(:last-child):after{content:"↓";right:50%;top:auto;bottom:-18px}}
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand">CES Vlog Data Model<small>LOCAL HTML · 2026-12-01</small></div>
+    <nav>
+      <a href="#truth">1. 實作事實</a><a href="#plan">2. 實作規劃</a>
+      <a href="#ownership">3. 資料 ownership</a><a href="#er">4. ER 模型</a>
+      <a href="#tables">5. Tables</a><a href="#storage">6. Storage tree</a>
+      <a href="#api">7. REST contract</a><a href="#capture">8. Submit / capture</a>
+      <a href="#delete">9. Delete</a><a href="#security">10. 安全與一致性</a>
+      <a href="#validation">11. 驗證案例</a><a href="#files">12. 程式位置</a>
+    </nav>
+  </aside>
+  <main>
+    <header class="hero">
+      <div class="eyebrow">N1-655 VISITOR BACKEND</div>
+      <h1>訪客 submit、兩張照片、Vlog artifacts 與真刪除</h1>
+      <p class="lead">本文件同時是資料模型、REST contract 與剩餘硬體移植計畫。Canonical root 固定為 <code>/home/lychee/ces-vlog-data</code>；SQLite 管 metadata，filesystem 管 binary objects，兩者只能由 N1 Visitor service 寫入。</p>
+      <div class="badges"><span class="badge done">REST backend 已實作</span><span class="badge done">Web RTC frame capture 已實作</span><span class="badge done">SQLite + atomic storage 已實作</span><span class="badge done">全量刪除已實作</span><span class="badge planned">CV75 hardware adapter 待移植</span></div>
+    </header>
+
+    <section id="truth">
+      <h2>1. 現在的實作事實</h2>
+      <p class="lead">先前「沒有 Visitor backend、圖片不會保存」已不再成立。現在可執行服務在 <a href="../n1-service/server.py">n1-service/server.py</a>；Web 的按鈕也已從 UI mock 改成 REST 呼叫。</p>
+      <div class="grid">
+        <article class="card"><h3>Browser</h3><p>submit 寫 registration/consent；拍照從 Agora Web SDK 正在播放的 RTC <code>&lt;video&gt;</code> 擷取 JPEG；token 只放 tab <code>sessionStorage</code>。</p></article>
+        <article class="card"><h3>N1 Visitor service</h3><p>監聽 <code>127.0.0.1:8082</code>，執行 input validation、idempotency、SQLite transaction、object write、artifact ingestion 與 deletion。</p></article>
+        <article class="card"><h3>HTTPS gateway</h3><p><code>/api/token/generate</code> 繼續去 <code>:8081</code>；Visitor、capture、object、Vlog、delete routes 去 <code>:8082</code>。</p></article>
+      </div>
+      <div class="note truth"><strong>邊界：</strong>目前照片來源是 RTSA 測試 H.264 在 Browser 的真實 decoded frame，用來先走通資料鏈路。它不是 CV75 sensor snapshot；沒有 frame 時 UI 會報錯，不會生成假照片。CV75 移植後改由 device-key endpoint 上傳，Browser contract 不變。</div>
+    </section>
+
+    <section id="plan">
+      <h2>2. 未實作項目的實作規劃</h2>
+      <div class="table-wrap"><table><thead><tr><th>Phase</th><th>交付物</th><th>狀態</th><th>完成條件</th></tr></thead><tbody>
+        <tr><td>P0</td><td>SQLite schema、storage layout、ID/state/idempotency/deletion model</td><td><span class="state done">完成</span></td><td>DDL 可建立 DB；foreign key check 為空。</td></tr>
+        <tr><td>P1</td><td>Visitor REST：submit、capture request/upload、query、retake、delete</td><td><span class="state done">完成</span></td><td>HTTP lifecycle test 從 201 到 deletion completed。</td></tr>
+        <tr><td>P2</td><td>Web：表單接 API、RTC frame → JPEG、Vlog query、真 delete</td><td><span class="state done">完成</span></td><td>Gateway same-origin route 可建立 registration。</td></tr>
+        <tr><td>P3</td><td>embedding、tracking、clip、timeline、final Vlog ingestion contract</td><td><span class="state done">完成 storage contract</span></td><td>Producer 可用 device key 寫入，GET Vlog 可列出 objects。</td></tr>
+        <tr><td>P4</td><td>CV75 camera snapshot adapter：clean frame → full-body/portrait JPEG</td><td><span class="state planned">待 CV75 移植</span></td><td>CV75 接 capture ID，上傳兩張 JPEG，checksum 與 N1 一致。</td></tr>
+        <tr><td>P5</td><td>N1 model producers：embedding、tracker、clip selector、renderer</td><td><span class="state planned">待模型/媒體管線</span></td><td>實際 artifacts 經現有 endpoints 寫入；不直接操作 DB。</td></tr>
+        <tr><td>P6</td><td>Production hardening：systemd、backup policy、disk quota、metrics</td><td><span class="state planned">產品化</span></td><td>重啟復原、低磁碟拒寫、告警與 retention 測試通過。</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section id="ownership">
+      <h2>3. Ownership 與資料流</h2>
+      <div class="flow"><div><b>Web</b>PII + consent</div><div><b>N1 REST</b>validate + IDs</div><div><b>SQLite</b>metadata truth</div><div><b>Object store</b>binary truth</div><div><b>CV75 / N1 producers</b>device-key writes</div></div>
+      <div class="note warning"><strong>禁止：</strong>Web 傳 filesystem path；CV75 直接開 SQLite；RTM 傳姓名/email/JPEG/embedding；檔名含姓名；log 記 deletion token 或 device key。</div>
+    </section>
+
+    <section id="er">
+      <h2>4. Entity relationship</h2>
+      <div class="diagram"><svg viewBox="0 0 1120 610" role="img" aria-labelledby="er-title er-desc">
+        <title id="er-title">Visitor data model relationship diagram</title><desc id="er-desc">A registration owns consent and captures, maps one-to-one to a visitor, and the visitor owns media, embeddings, tracking events, clips and vlogs. Deletion jobs retain only non-personal audit metadata.</desc>
+        <defs><marker id="arrow" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 Z" fill="#56a8ff"/></marker><marker id="arrowGreen" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 Z" fill="#54d89a"/></marker></defs>
+        <rect class="node" x="30" y="55" rx="12" width="210" height="105"/><text class="svg-title" x="50" y="83">registrations</text><text class="svg-copy" x="50" y="107">PII · state · delete hash</text><text class="svg-copy" x="50" y="129">1 registration → 1 visitor</text>
+        <rect class="node" x="30" y="225" rx="12" width="210" height="90"/><text class="svg-title" x="50" y="254">consent_records</text><text class="svg-copy" x="50" y="278">notice version + SHA-256</text>
+        <rect class="node" x="305" y="55" rx="12" width="210" height="105"/><text class="svg-title" x="325" y="83">capture_requests</text><text class="svg-copy" x="325" y="107">kind · revision · state</text><text class="svg-copy" x="325" y="129">one active per kind</text>
+        <rect class="node-db" x="585" y="55" rx="12" width="210" height="105"/><text class="svg-title" x="605" y="83">visitors</text><text class="svg-copy" x="605" y="107">pipeline state</text><text class="svg-copy" x="605" y="129">opaque visitor_id</text>
+        <rect class="node-db" x="875" y="55" rx="12" width="210" height="105"/><text class="svg-title" x="895" y="83">media_objects</text><text class="svg-copy" x="895" y="107">path · MIME · bytes</text><text class="svg-copy" x="895" y="129">SHA-256 · lifecycle</text>
+        <rect class="node" x="305" y="230" rx="12" width="210" height="90"/><text class="svg-title" x="325" y="258">embeddings</text><text class="svg-copy" x="325" y="282">model · dimension · active</text>
+        <rect class="node" x="585" y="230" rx="12" width="210" height="90"/><text class="svg-title" x="605" y="258">tracking_events</text><text class="svg-copy" x="605" y="282">time · confidence · bbox</text>
+        <rect class="node" x="875" y="230" rx="12" width="210" height="90"/><text class="svg-title" x="895" y="258">clips</text><text class="svg-copy" x="895" y="282">range · score · object</text>
+        <rect class="node" x="585" y="395" rx="12" width="210" height="90"/><text class="svg-title" x="605" y="423">vlogs</text><text class="svg-copy" x="605" y="447">timeline + final objects</text>
+        <rect class="node" x="875" y="395" rx="12" width="210" height="90"/><text class="svg-title" x="895" y="423">vlog_clip_items</text><text class="svg-copy" x="895" y="447">sequence + trim</text>
+        <rect class="node-future" x="30" y="420" rx="12" width="210" height="110"/><text class="svg-title" x="50" y="448">deletion_jobs/items</text><text class="svg-copy" x="50" y="472">post-delete counts + hashes</text><text class="svg-copy" x="50" y="494">no name/email/token</text>
+        <path class="arrow" d="M240 108 H305"/><path class="arrow" d="M135 160 V225"/><path class="arrow-green" d="M515 108 H585"/><path class="arrow-green" d="M795 108 H875"/>
+        <path class="arrow" d="M690 160 V230"/><path class="arrow" d="M720 160 C780 190 860 190 930 230"/><path class="arrow" d="M640 160 C520 190 470 200 430 230"/><path class="arrow" d="M690 320 V395"/><path class="arrow" d="M875 440 H795"/><path class="arrow dash" d="M240 475 C360 520 490 525 585 465"/>
+      </svg></div>
+    </section>
+
+    <section id="tables">
+      <h2>5. Table dictionary</h2>
+      <div class="table-wrap"><table><thead><tr><th>Table</th><th>Purpose</th><th>核心欄位 / invariant</th><th>刪除</th></tr></thead><tbody>
+        <tr><td><strong>registrations</strong></td><td>表單與 workflow root</td><td><code>reg_*</code>, display_name, email, state, deletion_secret_nonce/hash, row_version</td><td>成功 purge 時刪除 PII</td></tr>
+        <tr><td><strong>consent_records</strong></td><td>當時同意的 notice snapshot</td><td>notice_version + notice_sha256 + accepted_at_ms</td><td>registration cascade</td></tr>
+        <tr><td><strong>capture_requests</strong></td><td>全身/頭像與重拍</td><td><code>(registration, kind, revision)</code> unique；每 kind 只有一個 active</td><td>registration cascade</td></tr>
+        <tr><td><strong>visitors</strong></td><td>兩張照片後的 processing subject</td><td>registration 1:1；opaque <code>vis_*</code></td><td>主刪除入口</td></tr>
+        <tr><td><strong>media_objects</strong></td><td>所有 binary/file manifest</td><td>relative_path unique；byte_size；sha256；active/superseded/trash</td><td>visitor cascade + file purge</td></tr>
+        <tr><td><strong>embeddings</strong></td><td>模型向量版本</td><td>source capture、model/version、dimension；每 visitor 一個 active</td><td>visitor cascade</td></tr>
+        <tr><td><strong>tracking_events</strong></td><td>結構化追蹤區間</td><td>camera、start/end、confidence、bbox/tags JSON</td><td>visitor cascade</td></tr>
+        <tr><td><strong>clips / vlogs</strong></td><td>候選片段、timeline 與 final</td><td>media object FK；render state；duration</td><td>visitor cascade</td></tr>
+        <tr><td><strong>idempotency_keys</strong></td><td>submit retry 去重</td><td>scope + key PK；request hash 必須相同</td><td>TTL cleanup</td></tr>
+        <tr><td><strong>deletion_jobs/items</strong></td><td>可驗證刪除結果</td><td>subject hash、counts、byte total、object hash</td><td>保留非 PII audit</td></tr>
+        <tr><td><strong>audit_events</strong></td><td>安全事件</td><td>resource hash；不得寫 PII/token/path body</td><td>retention policy</td></tr>
+      </tbody></table></div>
+      <p class="note">ID 是 server 產生的 time-sortable opaque ID：<code>reg_</code>、<code>vis_</code>、<code>cap_</code>、<code>obj_</code>、<code>emb_</code>、<code>clip_</code>、<code>vlog_</code>、<code>del_</code>。時間一律 UTC Unix epoch milliseconds；CV75 monotonic timestamp 只用於同機排序。</p>
+    </section>
+
+    <section id="storage">
+      <h2>6. Filesystem layout</h2>
+      <pre>/home/lychee/ces-vlog-data/
+├── db/
+│   ├── ces_vlog.sqlite3
+│   ├── ces_vlog.sqlite3-wal
+│   └── ces_vlog.sqlite3-shm
+├── objects/vis_.../
+│   ├── captures/full_body/cap_....jpg
+│   ├── captures/portrait/cap_....jpg
+│   ├── embeddings/emb_....bin
+│   ├── tracking/trk_....jsonl
+│   ├── clips/clip_....mp4
+│   └── vlog/vlog_....json | vlog_....mp4
+├── tmp/uploads/upload_....part
+├── trash/del_.../vis_.../          # deletion transaction 中間態
+├── config/service_secret           # 0600
+├── config/device_key               # 0600; Browser 不可讀
+└── logs/visitor-service.jsonl       # metadata only; no PII/token</pre>
+      <div class="note truth"><strong>Canonical rule：</strong>DB 只保存 relative path；client 永遠不能指定 path。姓名/email 只在 SQLite 出現一次，不複製到 <code>profile.json</code>、檔名、RTM 或 log。</div>
+    </section>
+
+    <section id="api">
+      <h2>7. REST data contract</h2>
+      <div class="grid">
+        <article class="card api"><h3>Submit</h3><pre>POST /api/registrations
+Idempotency-Key: web-...
+{
+  "display_name":"Alex Chen",
+  "email":"alex@example.com",
+  "consent":{
+    "photo_allowed":true,
+    "vlog_allowed":true,
+    "notice_version":"ces-demo-2026-12-01",
+    "notice_sha256":"fb1abe..."
+  }
+}</pre></article>
+        <article class="card api"><h3>Capture / retake</h3><pre>POST /api/registrations/{reg}/captures
+X-Deletion-Token: ...
+{"capture_types":["full_body"]}
+
+POST /api/captures/{cap}/image
+Content-Type: image/jpeg
+X-Captured-At-Ms: 1796...
+X-Deletion-Token: ...
+&lt;JPEG bytes&gt;</pre></article>
+        <article class="card api"><h3>Delete</h3><pre>DELETE /api/visitors/{vis}
+X-Deletion-Token: ...
+
+202
+{
+  "deletion_job_id":"del_...",
+  "state":"completed",
+  "deleted_object_count":7,
+  "deleted_byte_count":123456
+}</pre></article>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Route</th><th>Auth</th><th>實作</th><th>用途</th></tr></thead><tbody>
+        <tr><td><code>POST /registrations</code></td><td>same-origin + idempotency</td><td><span class="state done">完成</span></td><td>PII/consent</td></tr>
+        <tr><td><code>POST /captures/{id}/image</code></td><td>deletion capability</td><td><span class="state done">完成</span></td><td>Browser RTC simulator JPEG</td></tr>
+        <tr><td><code>POST /v1/visitors</code></td><td>device key</td><td><span class="state done">完成</span></td><td>CV75 multipart two-image upload</td></tr>
+        <tr><td><code>POST /v1/visitors/{id}/artifacts/{kind}</code></td><td>device key</td><td><span class="state done">完成</span></td><td>embedding/export/clip/timeline/final</td></tr>
+        <tr><td><code>GET /visitors/{id}/vlog</code></td><td>deletion capability</td><td><span class="state done">完成</span></td><td>Web Vlog status</td></tr>
+        <tr><td><code>DELETE /visitors/{id}</code></td><td>deletion capability</td><td><span class="state done">完成</span></td><td>全量 purge</td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section id="capture">
+      <h2>8. Submit / capture 時序</h2>
+      <div class="diagram"><svg viewBox="0 0 1080 610" role="img" aria-labelledby="cap-title cap-desc">
+        <title id="cap-title">Visitor submit and capture sequence</title><desc id="cap-desc">The browser submits consent through the HTTPS gateway, requests a capture, extracts a current RTC frame, and uploads a JPEG. N1 atomically stores the object and commits SQLite.</desc>
+        <defs><marker id="arrow2" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 Z" fill="#56a8ff"/></marker></defs>
+        <g class="svg-title"><text x="90" y="32">Browser</text><text x="330" y="32">HTTPS gateway</text><text x="590" y="32">N1 REST :8082</text><text x="850" y="32">SQLite + objects</text></g>
+        <g stroke="#344157"><line x1="110" y1="45" x2="110" y2="580"/><line x1="370" y1="45" x2="370" y2="580"/><line x1="630" y1="45" x2="630" y2="580"/><line x1="900" y1="45" x2="900" y2="580"/></g>
+        <g stroke="#56a8ff" stroke-width="2" marker-end="url(#arrow2)"><line x1="110" y1="90" x2="370" y2="90"/><line x1="370" y1="130" x2="630" y2="130"/><line x1="630" y1="175" x2="900" y2="175"/><line x1="630" y1="220" x2="110" y2="220"/><line x1="110" y1="285" x2="630" y2="285"/><line x1="630" y1="330" x2="110" y2="330"/><line x1="110" y1="395" x2="630" y2="395"/><line x1="630" y1="445" x2="900" y2="445"/><line x1="900" y1="500" x2="630" y2="500"/><line x1="630" y1="545" x2="110" y2="545"/></g>
+        <g class="svg-copy"><text x="220" y="80">POST /api/registrations</text><text x="450" y="120">route to Visitor service</text><text x="720" y="165">registration + consent TX</text><text x="300" y="210">201 reg + deletion capability</text><text x="280" y="275">POST /registrations/{id}/captures</text><text x="330" y="320">202 cap_id + upload URL</text><text x="185" y="375">canvas.toBlob(current RTC frame)</text><text x="280" y="385"></text><text x="300" y="420">POST JPEG bytes</text><text x="705" y="435">tmp → hash → fsync → rename</text><text x="710" y="490">SQLite commit</text><text x="300" y="535">201 object SHA + visitor state</text></g>
+      </svg></div>
+      <div class="note"><strong>Retake：</strong>每次重新 request 都將舊 capture/media 設為 <code>superseded</code>，建立 revision + 1。只有新 revision active；舊 object 保留到訪客刪除或 retention cleanup，避免 transaction 中途失去上一張可用照片。</div>
+    </section>
+
+    <section id="delete">
+      <h2>9. 刪除時序與 crash boundary</h2>
+      <div class="flow"><div><b>1. Authenticate</b>hash compare capability</div><div><b>2. Freeze</b>registration/visitor = deleting</div><div><b>3. Move</b>objects/vis → trash/del</div><div><b>4. Purge DB</b>cascade PII/relations</div><div><b>5. Purge files</b>trash remove + completed</div></div>
+      <div class="table-wrap"><table><thead><tr><th>刪除內容</th><th>結果</th></tr></thead><tbody>
+        <tr><td>registration + email + consent</td><td>SQLite row cascade delete</td></tr>
+        <tr><td>active/superseded JPEG、embedding、tracking export、clips、timeline、final Vlog</td><td>整個 <code>objects/vis_*</code> tree purge</td></tr>
+        <tr><td>tracking_events、clips、vlogs、capture_requests、media_objects</td><td>FK cascade / registration cascade</td></tr>
+        <tr><td>deletion job + audit</td><td>只留 hash、counts、bytes、timestamps；visitor/registration FK 清空</td></tr>
+      </tbody></table></div>
+      <div class="note warning"><strong>目前行為：</strong>HTTP request 內同步完成 move、DB purge 與 file purge，再以 202 回傳 completed job。產品化可改成 background worker，但必須保留相同 state machine 與 crash recovery scan。</div>
+    </section>
+
+    <section id="security">
+      <h2>10. 安全與一致性</h2>
+      <div class="grid">
+        <article class="card"><h3>Browser capability</h3><p>不做帳號驗證；registration response 回傳 per-visitor deletion capability。DB 只存 SHA-256 hash；tab 只存 sessionStorage。</p></article>
+        <article class="card"><h3>Device key</h3><p>CV75/N1 producer route 使用 <code>config/device_key</code>。不經 Web API 回傳、不寫 log、不放 RTM。</p></article>
+        <article class="card"><h3>Atomic object</h3><p>JPEG magic/size validate，SHA-256，fsync，same-filesystem rename，最後 SQLite commit。失敗清掉 staged/new file。</p></article>
+        <article class="card"><h3>Idempotency</h3><p>相同 key + 相同 body 回原 resource；相同 key + 不同 body 回 409。delete token 可確定性重建。</p></article>
+        <article class="card"><h3>Path safety</h3><p>所有 relative path 由 server 生成並 resolve 檢查；client-supplied path 完全忽略。</p></article>
+        <article class="card"><h3>Privacy log</h3><p>JSONL 只記 opaque ID、route、status、count、error type；禁止姓名、email、token、body。</p></article>
+      </div>
+    </section>
+
+    <section id="validation">
+      <h2>11. 已自動驗證的案例</h2>
+      <pre>python3 -m unittest discover -s n1-service/tests -v</pre>
+      <div class="table-wrap"><table><thead><tr><th>Case</th><th>Expected</th><th>Coverage</th></tr></thead><tbody>
+        <tr><td>registration + same Idempotency-Key retry</td><td>同一 reg/token；不重複 row</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>capture without capability</td><td>401</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>non-JPEG upload</td><td>415；不落 object/DB</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>full-body + portrait</td><td>兩個 object；visitor ready</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>portrait retake</td><td>revision 2 active；revision 1 superseded</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>embedding/tracking/clip/timeline/final</td><td>DB relations + objects 可查</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>media read with capability</td><td>bytes 與 upload 一致</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>delete all</td><td>PII/visitor/media rows = 0；object tree 不存在</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>PRAGMA foreign_key_check</td><td>空集合</td><td><span class="state done">通過</span></td></tr>
+        <tr><td>privacy log scan</td><td>無 name/email/token</td><td><span class="state done">通過</span></td></tr>
+      </tbody></table></div>
+    </section>
+
+    <section id="files">
+      <h2>12. 程式與文檔位置</h2>
+      <div class="grid">
+        <article class="card"><h3>N1 service</h3><p><a href="../n1-service/server.py">server.py</a><br><a href="../n1-service/schema.sql">schema.sql</a><br><a href="../n1-service/tests/test_api.py">tests/test_api.py</a></p></article>
+        <article class="card"><h3>Web integration</h3><p><a href="../web/assets/app.js">web/assets/app.js</a><br><a href="../web/https_server.js">web/https_server.js</a><br><a href="../web/cv75-register.html">web/cv75-register.html</a></p></article>
+        <article class="card"><h3>Whole-chain docs</h3><p><a href="integration-guide.html">integration-guide.html</a><br><a href="architecture.html">architecture.html</a><br><a href="../n1-service/README.md">n1-service/README.md</a></p></article>
+      </div>
+    </section>
+    <div class="footer">CES Vlog Demo · Local repository documentation · No external assets or network dependency.</div>
+  </main>
+</div>
+</body>
+</html>
