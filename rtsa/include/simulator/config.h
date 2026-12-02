@@ -21,6 +21,8 @@ struct Config {
   int height{288};
   int fps{25};
   int duration_seconds{30};
+  bool enable_video{true};
+  bool enable_audio{true};
   bool enable_rtm{true};
   bool validate_only{false};
 };

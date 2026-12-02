@@ -1,16 +1,21 @@
 # CES Vlog Demo
 
-這是一個與 TEN Framework 完全獨立的 CES 展示專案。它把瀏覽器展示層、N1-655
-Visitor backend 與 RTSA-Lite C++ runtime 分成三個頂層模組，方便各自部署、測試與替換。
+這是一個與 TEN Framework 完全獨立的 CES 展示專案。它把 N1-655 執行內容、
+真正 CV75 移植內容與共用 RTSA-Lite runtime 分成獨立頂層模組，方便先在 N1
+模擬 CV75，再以相同 REST 契約替換成實機。
 
 ## Repository layout
 
 ```text
 ces-vlog-demo/
-├── web/                 Static registration/Vlog UI + Agora Web RTC subscriber
-├── n1-service/          Visitor REST + SQLite + object storage + deletion
-├── rtsa/                C++ RTSA RTC/RTM + file media simulator + ConvoAI integration
+├── n1-655/
+│   ├── web/             Static UI、Agora Web video subscriber、HTTPS gateway
+│   ├── vlog-service/    Visitor/Vlog REST、SQLite、objects、view/delete
+│   └── cv75-simulator/  暫時在 N1 執行的 CV75 相容控制服務
+├── cv75/                真正 CV75 C++、OpenAPI、BSP/ConvoAI 移植邊界
+├── rtsa/                共用 RTSA-Lite file H.264/PCM simulator/runtime
 ├── docs/architecture.html
+├── docs/service-architecture.html
 ├── docs/integration-guide.html
 ├── docs/data-model.html
 ├── docs/cv75-porting-guide.html
@@ -30,9 +35,12 @@ ConvoAI remote audio
   → evidence/*.pcm + JSONL metadata
 
 Web Start conversation
-  → N1 starts ConvoAI Agent
-  → CV75 opens RTSA PCM gate
-  → Web Stop closes gate, resets speaker, then stops Agent
+  → HTTPS gateway → CV75 or N1 CV75 simulator
+  → CV75 creates a fresh conv ID + private audio RTC channel
+  → CV75 calls ConvoAI /start and uses its own microphone/speaker
+Web End conversation
+  → CV75 gates PCM, clears queues, resets speaker, calls /stop, leaves RTC
+Fixed H.264 video continues independently for the entire demo
 ```
 
 目前 N1 的既有 runtime 仍位於 `/home/lychee/ces-vlog-rtsa-simulator`，搬移本機
@@ -48,12 +56,15 @@ scripts/build.sh
 scripts/validate.sh
 scripts/start_live_demo.sh
 
-cd ../web
+cd ../n1-655/web
 scripts/deploy_web.sh
 
-cd ../n1-service
+cd ../vlog-service
 python3 -m unittest discover -s tests -v
 scripts/start.sh
+
+cd ../../cv75
+./test.sh
 ```
 
 瀏覽器打開：
@@ -71,6 +82,8 @@ RTC join/subscribe。正式產品仍應使用可信任 HTTPS。
 
 - [docs/architecture.html](docs/architecture.html)：程式地圖、系統架構、RTC/RTM/ConvoAI
   時序圖、日誌契約和驗證結果；
+- [docs/service-architecture.html](docs/service-architecture.html)：完整角色分工、主方案／
+  N1 備案、流程圖、時序圖、REST 與媒體鏈路；此檔同步自 `/root/vlog` 的總體文檔。
 - [docs/integration-guide.html](docs/integration-guide.html)：HTTPS service request、RTSA
   RTC/RTM 實際程式、CV75 音視頻採集、Web REST 呼叫、N1 storage 與四張時序圖。
 - [docs/data-model.html](docs/data-model.html)：Visitor SQLite/objects 資料結構、API
@@ -78,13 +91,14 @@ RTC join/subscribe。正式產品仍應使用可信任 HTTPS。
 - [docs/cv75-porting-guide.html](docs/cv75-porting-guide.html)：CV75 REST endpoints、
   camera/TPU/H.264/PCM 與 RTSA RTC/RTM 的逐檔移植位置及驗收案例。
 
-兩份文檔都是單一自包含 HTML，離線可讀。整合手冊只保留在 repository，
+所有 HTML 文檔都是單一自包含檔案，離線可讀。整合手冊只保留在 repository，
 不由 N1 Web UI 的部署腳本發布。
 
 ## Boundaries
 
-- `web/` 不連結 RTSA native library；它只透過 Agora Web SDK 訂閱 RTC。
+- `n1-655/web/` 不連結 RTSA native library；它只透過 Agora Web SDK 訂閱固定 video RTC。
 - `rtsa/` 不依賴 TEN Framework source tree；只呼叫 N1 本地 token/agent HTTP API。
 - App Certificate、RTC/RTM token、訪客照片與 RTM payload 不寫入 repository 或 JSONL。
-- Visitor REST、conversation lifecycle、CV75 RTSA audio gate contract、兩張 JPEG、
-  artifact ingestion 與真刪除已實作；CV75 實體硬體/HTTP adapters 仍待移植。
+- Visitor REST、CV75 模擬登記/品質抓拍、每訪客 conversation、兩張 JPEG、artifact
+  ingestion 與真刪除已實作並有整鏈測試；CV75 實體 BSP/HTTPS adapter、ConvoAI
+  production client 及 N1 Ambarella booth-camera tracking/render producer 仍待移植。

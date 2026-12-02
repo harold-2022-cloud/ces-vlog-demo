@@ -23,3 +23,14 @@
 /n1-service/tests/__pycache__/
 /n1-service/run/
 /n1-service/*.sqlite3*
+
+# Canonical N1-655 runtime artifacts
+/n1-655/**/__pycache__/
+/n1-655/**/*.pyc
+/n1-655/web/certs/
+/n1-655/web/run/
+/n1-655/web/media/*.mp4
+!/n1-655/web/media/.gitkeep
+/n1-655/vlog-service/run/
+/n1-655/vlog-service/*.sqlite3*
+/n1-655/cv75-simulator/run/

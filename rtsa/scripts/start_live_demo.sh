@@ -27,13 +27,12 @@ fi
 
 nohup setsid env \
   AGORA_CHANNEL="$CHANNEL" \
-  AGORA_RTM_CHANNEL="$CHANNEL" \
   RUN_SECONDS="$RUN_SECONDS" \
   SIMULATOR_TRANSPORT=rtsa \
-  "$PROJECT_DIR/scripts/run_with_agent.sh" \
+  "$PROJECT_DIR/scripts/run_video_only.sh" \
     --video "$PROJECT_DIR/fixtures/demo.h264" \
-    --audio "$PROJECT_DIR/fixtures/question-16k-mono.pcm" \
     --width 352 --height 288 --fps 25 \
+    --duration "$RUN_SECONDS" \
     --log-dir "$PROJECT_DIR/logs/$RUN_ID" \
     --evidence-dir "$PROJECT_DIR/evidence/$RUN_ID" \
   >"$OUTPUT_LOG" 2>&1 </dev/null &

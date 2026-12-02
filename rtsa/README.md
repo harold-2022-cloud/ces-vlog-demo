@@ -1,19 +1,20 @@
 # RTSA runtime
 
-獨立的 N1-655 C++17 runtime，負責：
+獨立的 C++17 RTSA-Lite runtime。Demo 中它有兩種用途：N1 上以檔案模擬
+CV75，或作為 CV75 共用媒體 transport 的參考實作。它負責：
 
 - RTSA-Lite RTC join 與 H.264/PCM 發送；
 - SDK PCM→Opus 編碼與 ConvoAI decoded PCM 接收；
-- RTM login、subscribe、publish、receive；
+- 可選的 RTM login、subscribe、publish、receive（只作 SDK 能力驗證）；
 - JSONL 狀態/統計日誌與 PCM evidence；
 - Agora Server Gateway fallback（獨立 binary，不與 RTSA-Lite 混載）。
 
-CV75 移植入口位於 `platform/cv75/`：
+正式 CV75 移植入口位於 repository `../cv75/`：
 
-- `openapi.yaml`：N1 → CV75 capture／health／label／RTSA audio gate REST contract；
+- `openapi.yaml`：訪客標籤、portrait/full-body 抓拍及每訪客 conversation REST contract；
 - `include/ces_vlog/cv75_integration.h`：CV75 BSP 與 N1 client interface；
-- `src/cv75_integration.cpp`：camera/audio → RTC、default-off PCM gate、ConvoAI → speaker、
-  speaker reset/expiry watchdog、capture queue、RTM state；
+- `src/cv75_integration.cpp`：固定 H.264 RTC、每訪客 ConvoAI audio RTC、
+  speaker reset、抓拍品質判定及 callback queue；
 - `test.sh`：不依賴 BSP 或 RTSA library 的 integration contract test。
 
 ## Build and validate
@@ -24,7 +25,7 @@ scripts/prepare_fixtures.sh
 scripts/build.sh
 scripts/validate.sh
 scripts/validate_rtm_two_peer.sh
-platform/cv75/test.sh
+../cv75/test.sh
 ```
 
 預設 fixture 直接來自 RTSA-Lite SDK：
@@ -41,9 +42,11 @@ scripts/status_live_demo.sh
 scripts/stop_live_demo.sh
 ```
 
-預設 channel 是 `ces-vlog-live`，publisher UID 是 `4001`。`run_with_agent.sh`
-從 N1 `127.0.0.1:8081` 取得短效 token、啟動 `voice_assistant` graph，程序離開時只
-清理自己啟動的 worker。
+預設 video channel 是 `ces-vlog-live`，publisher UID 是 `4001`。
+`start_live_demo.sh` 只啟動 H.264，不發送或接收音訊，也不啟動 RTM。
+CV75 simulator 在每位訪客按「開始對話」時，才使用
+`run_conversation_audio.sh` 建立獨立 audio RTC process/channel；結束時停止 PCM、
+清 queue、reset speaker、停止該 ConvoAI Agent 並離開 audio channel。
 
 ## Build products
 
@@ -58,8 +61,11 @@ scripts/stop_live_demo.sh
 - `evidence/<run>/rtm_peer.log`：雙 peer 驗證證據；
 - `run/live-demo.out.log`：長時間 demo console output。
 
-JSONL 不保存 token、App Certificate、訪客資料或 RTM payload。
+JSONL 可記錄 opaque conversation ID、RTC channel、Agent ID 與 bot UID，
+但不保存 token、App Certificate、姓名/email 或 RTM payload。RTM 不承載
+Visitor、capture、conversation control 或音訊資料。
 
 更多細節：`docs/IMPLEMENTATION_PLAN.zh-TW.md`、`docs/VALIDATION.zh-TW.md`。
-CV75 詳細移植界面：`platform/cv75/README.md` 與 repository
-`docs/cv75-porting-guide.html`。
+CV75 詳細移植界面：repository `../cv75/README.md` 與
+`../docs/cv75-porting-guide.html`。`platform/cv75/` 是舊版 prototype，不是
+本次移植的 canonical 路徑。

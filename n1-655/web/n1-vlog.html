@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="N1-655 local Vlog experience" />
+    <title>N1-655 Personal Vlog</title>
+    <link rel="stylesheet" href="assets/styles.css" />
+  </head>
+  <body data-page="vlog">
+    <header class="topbar">
+      <a class="brand" href="index.html">
+        <span class="brand-mark green-mark">N1</span>
+        <span><strong>N1-655 Personal Vlog</strong><small>Local tracking & edit</small></span>
+      </a>
+      <div class="health-row" aria-label="system status">
+        <span class="health"><i class="good"></i>C0 RECORDING</span>
+        <span class="health"><i class="good"></i>TRACKER</span>
+        <span class="health"><i class="good"></i>VLOG SERVICE</span>
+        <span class="health device">LOCAL DATA · 155 GB FREE</span>
+      </div>
+    </header>
+
+    <main class="vlog-layout">
+      <section class="vlog-player-card">
+        <div class="video-toolbar">
+          <div><span class="ready-pill" id="vlog-ready-pill">WAITING</span><strong>Visitor CES Vlog</strong></div>
+          <span class="timecode" id="vlog-duration">--:--</span>
+        </div>
+        <div class="video-frame">
+          <video id="vlog-video" controls preload="metadata" playsinline>
+            <source src="media/vlog.mp4" type="video/mp4" />
+          </video>
+          <div class="video-fallback">
+            <span class="play-disc">▶</span>
+            <strong>Your 30-second CES story is ready</strong>
+            <small>The N1-655 sample Vlog will play here.</small>
+          </div>
+        </div>
+        <div class="player-actions">
+          <button class="secondary-button" id="replay-vlog" type="button">Replay Vlog</button>
+          <button class="secondary-button" id="fullscreen-vlog" type="button">Fullscreen</button>
+          <span>Rendered locally on N1-655 · 1080p</span>
+        </div>
+
+        <div class="timeline-card">
+          <div class="section-heading"><div><small>SELECTED MOMENTS</small><h2>Your visit timeline</h2></div><span>4 moments · 30 sec</span></div>
+          <div class="timeline-track">
+            <button style="--start:0%;--width:15%" class="moment arrival"><b>Arrival</b><span>4s</span></button>
+            <button style="--start:17%;--width:22%" class="moment booth"><b>Booth visit</b><span>7s</span></button>
+            <button style="--start:41%;--width:39%" class="moment product"><b>Product demo</b><span>12s</span></button>
+            <button style="--start:82%;--width:18%" class="moment goodbye"><b>Goodbye</b><span>7s</span></button>
+          </div>
+          <div class="timeline-scale"><span>00:00</span><span>00:10</span><span>00:20</span><span>00:30</span></div>
+        </div>
+      </section>
+
+      <aside class="vlog-side">
+        <section class="visitor-summary">
+          <div class="identity-avatar vlog-avatar">--</div>
+          <div><small>ACTIVE VISITOR</small><h1>Waiting for registration</h1><span>No visitor session</span></div>
+          <b>WAITING</b>
+        </section>
+
+        <section class="process-card">
+          <div class="section-heading"><div><small>N1-655 PROCESS</small><h2>Vlog creation</h2></div><span class="complete-label" id="vlog-process-label">Pending</span></div>
+          <ol class="process-list">
+            <li class="complete"><span>✓</span><div><strong>Visitor registered</strong><small>Portrait indexed locally</small></div></li>
+            <li class="complete"><span>✓</span><div><strong>Booth moments tracked</strong><small>18 candidate segments found</small></div></li>
+            <li class="complete"><span>✓</span><div><strong>Best moments selected</strong><small>4 clips · 30 seconds</small></div></li>
+            <li class="complete"><span>✓</span><div><strong>Vlog rendered</strong><small>MP4 · 1080p</small></div></li>
+          </ol>
+        </section>
+
+        <section class="privacy-card">
+          <small>YOUR DATA</small>
+          <h2>Stored locally on this N1-655</h2>
+          <p>Registration information, two photos, face embedding, tracked clips and this Vlog.</p>
+          <button class="secondary-button" id="leave-and-finalize" type="button">I'm leaving · Build my Vlog</button>
+          <button class="danger-button" id="delete-data" type="button">Delete my data</button>
+        </section>
+      </aside>
+    </main>
+
+    <dialog id="delete-dialog">
+      <form method="dialog" class="dialog-card">
+        <span class="dialog-icon">!</span>
+        <h2>Delete all local data?</h2>
+        <p>This removes the registration, photos, face embedding, tracked clips and rendered Vlog from N1-655.</p>
+        <div class="dialog-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="danger-button" id="confirm-delete" value="confirm">Delete everything</button></div>
+      </form>
+    </dialog>
+
+    <script src="assets/app.js"></script>
+  </body>
+</html>

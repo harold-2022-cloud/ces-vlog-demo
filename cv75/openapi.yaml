@@ -1,0 +1,193 @@
+openapi: 3.0.3
+info:
+  title: CES Vlog CV75 Interaction API
+  version: 3.0.0
+  description: >-
+    CV75 owns visitor label/capture/quality and isolated ConvoAI conversation
+    lifecycles. Annotated H.264 video is continuously published on Agora RTC;
+    it is not started or stopped through this REST API.
+servers:
+  - url: https://cv75.local
+security:
+  - deviceControl: []
+paths:
+  /device/v1/visitors:
+    post:
+      operationId: registerVisitor
+      summary: Register temporary visitor data and activate the CV75 label
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterVisitor"
+      responses:
+        "201":
+          description: Visitor registered and label activated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VisitorState"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /device/v1/visitors/{visitor_id}/captures:
+    parameters:
+      - $ref: "#/components/parameters/VisitorId"
+    post:
+      operationId: requestCapture
+      summary: Capture and quality-check one portrait or full-body image
+      description: >-
+        CV75 captures from its local camera, decides accepted/rejected, and
+        asynchronously POSTs the result to result_url. Rejected results are
+        JSON. Accepted results are multipart/form-data with metadata and image.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaptureCommand"
+      responses:
+        "202":
+          description: Capture queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureQueued"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: Visitor is not registered on CV75. }
+        "503": { description: Camera, TPU, encoder, or callback pipeline unavailable. }
+  /device/v1/conversations:
+    post:
+      operationId: startConversation
+      summary: Start a fresh ConvoAI session for one visitor
+      description: >-
+        CV75 creates a new conversation ID and private RTC audio channel, calls
+        ConvoAI /start, joins with the CV75 microphone/speaker, and records the
+        Agent ID and bot UID. The Web client never joins this audio channel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartConversation"
+      responses:
+        "201":
+          description: Conversation active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationState"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: Visitor is not registered on CV75. }
+        "409": { description: Another visitor conversation is active. }
+  /device/v1/conversations/{conversation_id}:
+    parameters:
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: getConversation
+      summary: Read CV75 conversation state and identifiers
+      responses:
+        "200":
+          description: Conversation state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationState"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: Conversation not found. }
+    delete:
+      operationId: stopConversation
+      summary: Stop audio, reset the speaker, stop ConvoAI, and leave RTC
+      responses:
+        "200":
+          description: Conversation ended; repeated calls return the same state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationState"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { description: Conversation not found. }
+components:
+  securitySchemes:
+    deviceControl:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-device-control-token
+  parameters:
+    VisitorId:
+      in: path
+      name: visitor_id
+      required: true
+      schema: { type: string, pattern: '^vis_' }
+    ConversationId:
+      in: path
+      name: conversation_id
+      required: true
+      schema: { type: string, pattern: '^conv_' }
+  responses:
+    BadRequest:
+      description: Invalid command schema or identifier.
+    Unauthorized:
+      description: Missing or invalid device-control bearer token.
+  schemas:
+    RegisterVisitor:
+      type: object
+      additionalProperties: false
+      required: [registration_id, visitor_id, display_name]
+      properties:
+        registration_id: { type: string, pattern: '^reg_' }
+        visitor_id: { type: string, pattern: '^vis_' }
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+    VisitorState:
+      type: object
+      required: [registration_id, visitor_id, label_state]
+      properties:
+        registration_id: { type: string }
+        visitor_id: { type: string }
+        label_state: { type: string, enum: [active] }
+    CaptureCommand:
+      type: object
+      additionalProperties: false
+      required:
+        [registration_id, capture_id, capture_kind, revision, result_url]
+      properties:
+        registration_id: { type: string, pattern: '^reg_' }
+        capture_id: { type: string, pattern: '^cap_' }
+        capture_kind: { type: string, enum: [portrait, full_body] }
+        revision: { type: integer, minimum: 1 }
+        result_url:
+          type: string
+          format: uri
+          description: N1 POST /api/capture-results callback.
+    CaptureQueued:
+      type: object
+      required: [capture_id, state]
+      properties:
+        capture_id: { type: string }
+        state: { type: string, enum: [queued] }
+    StartConversation:
+      type: object
+      additionalProperties: false
+      required: [registration_id, visitor_id]
+      properties:
+        registration_id: { type: string, pattern: '^reg_' }
+        visitor_id: { type: string, pattern: '^vis_' }
+    ConversationState:
+      type: object
+      required:
+        [conversation_id, registration_id, visitor_id, state, rtc_channel,
+         cv75_uid, bot_uid, agent_id, started_at_ms]
+      properties:
+        conversation_id: { type: string, pattern: '^conv_' }
+        registration_id: { type: string }
+        visitor_id: { type: string }
+        state: { type: string, enum: [active, ended] }
+        rtc_channel: { type: string }
+        cv75_uid: { type: integer }
+        bot_uid: { type: integer }
+        agent_id: { type: string }
+        started_at_ms: { type: integer }
+        ended_at_ms: { type: integer }
+        speaker_reset: { type: boolean }
+        audio_queues_cleared: { type: boolean }

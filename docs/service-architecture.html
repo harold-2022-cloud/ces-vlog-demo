@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CES Vlog｜CV75 主方案與 N1-655 備案需求釐清</title>
+<style>
+:root{--bg:#06111e;--p:#0f2032;--p2:#091827;--line:#294760;--t:#edf7ff;--m:#9eb4c9;--b:#42adff;--g:#39d6a0;--a:#ffc15c;--v:#b18dff;--r:#ff7b82}*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#05101b,#0a1b2d);color:var(--t);font:15px/1.65 system-ui,sans-serif}.page{max-width:1260px;margin:auto;padding:34px 24px 80px}header,section{background:rgba(15,32,50,.97);border:1px solid var(--line);border-radius:17px;padding:27px;margin-bottom:20px}h1{font-size:39px;line-height:1.15;margin:5px 0 12px}h2{font-size:27px;margin:0 0 14px}h3{font-size:18px;margin:0 0 8px}.eye{color:var(--g);font-size:12px;font-weight:850;letter-spacing:.11em}p,li,td{color:var(--m)}strong,th{color:var(--t)}code{color:#a8dcff}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card{background:var(--p2);border:1px solid var(--line);border-radius:12px;padding:17px}.cv{border-color:#a67b38}.n1{border-color:#2d8e74}.note{margin-top:14px;border-left:3px solid var(--g);background:#081a28;padding:14px;color:var(--m)}.warn{border-left-color:var(--a)}.red{border-left-color:var(--r)}table{width:100%;border-collapse:collapse}th,td{padding:11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}pre{white-space:pre-wrap;background:#061321;border:1px solid var(--line);border-radius:11px;padding:15px;color:#cbe9ff;font:13px/1.55 ui-monospace,monospace}.diagram{overflow:auto;background:#071523;border:1px solid var(--line);border-radius:13px;padding:12px}.diagram svg{display:block;min-width:1080px;width:100%;height:auto}.actor{fill:#12293e;stroke:#3b7095}.actor.n1{stroke:#35a181}.actor.cv{stroke:#bd893e}.actor.cloud{stroke:#8968ba}.life{stroke:#34516b;stroke-dasharray:5 6}.msg{stroke-width:2}.blue{stroke:var(--b)}.green{stroke:var(--g)}.amber{stroke:var(--a)}.violet{stroke:var(--v)}.ret{stroke-dasharray:6 4}.label,.name,.phase{fill:var(--t);font-size:12px}.name{font-weight:800}.phase{fill:var(--g);font-weight:850;letter-spacing:.08em}.ok{color:var(--g);font-weight:800}.todo{color:var(--a);font-weight:800}@media(max-width:850px){.grid{grid-template-columns:1fr}h1{font-size:31px}}
+</style>
+</head>
+<body><main class="page">
+<header>
+<div class="eye">SYNCHRONIZED ARCHITECTURE · 2026-12-02</div>
+<h1>CV75 負責完整訪客互動；N1-655 負責完整 Vlog</h1>
+<p>本文件把主方案責任、N1 備案、REST 契約與實作狀態同步在一起。主方案的所有訪客互動能力都屬於 CV75；N1 不接手 CV75 的登記、抓拍、品質判定、重拍或 ConvoAI 邏輯。</p>
+</header>
+
+<section id="ownership">
+<div class="eye">1 · PRIMARY OWNERSHIP</div><h2>主方案責任</h2>
+<div class="grid">
+<article class="card cv"><h3>CV75：完整訪客互動鏈路</h3><ol><li>接收並完成設備端訪客登記。</li><li>執行頭像／全身抓拍。</li><li>判斷照片 accepted/rejected。</li><li>照片不合格時執行重拍。</li><li>使用既有能力做人臉辨識與姓名 overlay。</li><li>持續發布帶標籤 H.264 到 Agora RTC。</li><li>每位訪客建立獨立 ConvoAI Agent/audio channel。</li><li>使用 CV75 mic/speaker 對話，並負責 start/stop/cleanup/log。</li></ol></article>
+<article class="card n1"><h3>N1-655：完整 Vlog 鏈路</h3><ol><li>提供 Laptop Web 與保存訪客表單/consent。</li><li>保存 CV75 回傳的 accepted portrait/full-body。</li><li>把 accepted 抓拍作為 N1 訪客識別 reference。</li><li>透過 Ambarella SDK 取得獨立 Booth camera 畫面。</li><li>在 Booth camera 畫面識別、追蹤該訪客。</li><li>產生 tracking、clips、timeline、final.mp4。</li><li>提供 Vlog 查詢、觀看與全量刪除。</li></ol></article>
+</div>
+<div class="note"><strong>Laptop Web：</strong>頁面由 N1 提供；固定訂閱 CV75 H.264 video；顯示 CV75 抓拍結果與重拍提示；直接要求 CV75 開始/結束對話；不加入 ConvoAI audio channel。</div>
+</section>
+
+<section id="primary-flow">
+<div class="eye">2 · PRIMARY END-TO-END FLOW</div><h2>主方案操作流程</h2>
+<table><thead><tr><th>#</th><th>責任擁有者</th><th>動作</th><th>結果</th></tr></thead><tbody>
+<tr><td>0</td><td><strong>CV75</strong></td><td>開機後持續做人臉姓名 overlay、H.264 encode 與 RTC publish。</td><td>Web 固定訂閱 <code>ces-vlog-live</code>，整場不重連。</td></tr>
+<tr><td>1</td><td><strong>Web/N1 保存；CV75 登記</strong></td><td>Web 表單先保存到 N1；N1 把同一組 registration/visitor ID 與姓名送給 CV75；CV75 完成設備端登記。</td><td>CV75 後續抓拍、標籤與對話都使用同一 visitor ID。</td></tr>
+<tr><td>2</td><td><strong>CV75</strong></td><td>收到 capture command 後抓 portrait/full-body，做品質判定；rejected 時回原因並在重拍命令到達後重新抓拍。</td><td>accepted 才把 JPEG/metadata 回 N1；Web 顯示有效或重拍。</td></tr>
+<tr><td>3</td><td><strong>N1-655</strong></td><td>保存 CV75 accepted 抓拍，建立 visitor reference；使用獨立 Booth camera 畫面識別和追蹤訪客。</td><td>tracking ranges、candidate clips 綁定 visitor ID。</td></tr>
+<tr><td>4</td><td><strong>CV75</strong></td><td>Web 按開始對話；CV75 建 conv ID、獨立 audio channel，呼叫 ConvoAI <code>/start</code>，mic/speaker 加入 RTC。</td><td>每位訪客有全新 Agent context；CV75 保存 Agent ID/bot UID/channel。</td></tr>
+<tr><td>5</td><td><strong>CV75</strong></td><td>Web 按結束；CV75 mute、清 PCM/speaker queues、reset speaker、呼叫 <code>/stop</code>、leave/destroy audio RTC。</td><td>conversation=ended，下一位不受上一位影響。</td></tr>
+<tr><td>6</td><td><strong>N1-655</strong></td><td>訪客按離開、10 分鐘超時、或下一位完成登記，任一先發生就建立唯一 finalize job。</td><td>產生 clips、timeline.json 與 final.mp4。</td></tr>
+<tr><td>7</td><td><strong>Web/N1</strong></td><td>Web 播放 final.mp4，或刪除 visitor。</td><td>觀看完成，或清除表單、照片、embedding、tracking、clips 與 Vlog。</td></tr>
+</tbody></table>
+</section>
+
+<section id="seq-video">
+<div class="eye">3 · PRIMARY SEQUENCE A</div><h2>CV75 持續 H.264，Web 固定拉流</h2>
+<div class="diagram"><svg viewBox="0 0 1180 420" role="img" aria-label="CV75 video sequence">
+<defs><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs><style>.ma{marker-end:url(#aa)}</style>
+<rect class="actor cv" x="30" y="25" width="200" height="48" rx="9"/><text class="name" x="130" y="55" text-anchor="middle">CV75 Camera/Face</text><rect class="actor cv" x="275" y="25" width="180" height="48" rx="9"/><text class="name" x="365" y="55" text-anchor="middle">CV75 RTSA</text><rect class="actor cloud" x="510" y="25" width="180" height="48" rx="9"/><text class="name" x="600" y="55" text-anchor="middle">Agora RTC</text><rect class="actor" x="745" y="25" width="180" height="48" rx="9"/><text class="name" x="835" y="55" text-anchor="middle">Laptop Web</text><rect class="actor n1" x="980" y="25" width="170" height="48" rx="9"/><text class="name" x="1065" y="55" text-anchor="middle">N1 Token API</text>
+<line class="life" x1="130" y1="73" x2="130" y2="390"/><line class="life" x1="365" y1="73" x2="365" y2="390"/><line class="life" x1="600" y1="73" x2="600" y2="390"/><line class="life" x1="835" y1="73" x2="835" y2="390"/><line class="life" x1="1065" y1="73" x2="1065" y2="390"/>
+<line class="msg amber ma" x1="130" y1="125" x2="365" y2="125"/><text class="label" x="247" y="115" text-anchor="middle">CV75 label + H.264 AU</text><line class="msg violet ma" x1="365" y1="175" x2="600" y2="175"/><text class="label" x="482" y="165" text-anchor="middle">publish continuously</text><line class="msg blue ma" x1="835" y1="225" x2="1065" y2="225"/><text class="label" x="950" y="215" text-anchor="middle">subscriber token</text><line class="msg ret blue ma" x1="1065" y1="265" x2="835" y2="265"/><text class="label" x="950" y="255" text-anchor="middle">app ID + token</text><line class="msg blue ma" x1="835" y1="310" x2="600" y2="310"/><text class="label" x="717" y="300" text-anchor="middle">join + subscribe CV75 video</text><line class="msg ret violet ma" x1="600" y1="355" x2="835" y2="355"/><text class="label" x="717" y="345" text-anchor="middle">annotated H.264</text>
+</svg></div>
+</section>
+
+<section id="seq-cv75-registration">
+<div class="eye">4 · PRIMARY SEQUENCE B</div><h2>CV75 登記、抓拍、品質判定與重拍</h2>
+<div class="diagram"><svg viewBox="0 0 1180 880" role="img" aria-label="CV75 registration capture quality retake sequence">
+<defs><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs><style>.mb{marker-end:url(#ab)}</style>
+<rect class="actor" x="30" y="25" width="180" height="48" rx="9"/><text class="name" x="120" y="55" text-anchor="middle">Laptop Web</text><rect class="actor n1" x="265" y="25" width="180" height="48" rx="9"/><text class="name" x="355" y="55" text-anchor="middle">N1 Store/Relay</text><rect class="actor cv" x="500" y="25" width="180" height="48" rx="9"/><text class="name" x="590" y="55" text-anchor="middle">CV75 Visitor API</text><rect class="actor cv" x="735" y="25" width="180" height="48" rx="9"/><text class="name" x="825" y="55" text-anchor="middle">CV75 Capture/Quality</text><rect class="actor n1" x="970" y="25" width="180" height="48" rx="9"/><text class="name" x="1060" y="55" text-anchor="middle">N1 DB/Objects</text>
+<line class="life" x1="120" y1="73" x2="120" y2="850"/><line class="life" x1="355" y1="73" x2="355" y2="850"/><line class="life" x1="590" y1="73" x2="590" y2="850"/><line class="life" x1="825" y1="73" x2="825" y2="850"/><line class="life" x1="1060" y1="73" x2="1060" y2="850"/>
+<text class="phase" x="30" y="110">CV75 REGISTER</text><line class="msg blue mb" x1="120" y1="145" x2="355" y2="145"/><text class="label" x="237" y="135" text-anchor="middle">submit form + consent</text><line class="msg green mb" x1="355" y1="190" x2="1060" y2="190"/><text class="label" x="707" y="180" text-anchor="middle">N1 persists form + IDs</text><line class="msg green mb" x1="355" y1="235" x2="590" y2="235"/><text class="label" x="472" y="225" text-anchor="middle">POST /device/v1/visitors</text><line class="msg amber mb" x1="590" y1="280" x2="590" y2="315"/><text class="label" x="600" y="302">CV75 completes device registration</text>
+<text class="phase" x="30" y="360">CV75 CAPTURE</text><line class="msg blue mb" x1="120" y1="395" x2="355" y2="395"/><text class="label" x="237" y="385" text-anchor="middle">request portrait/full-body</text><line class="msg green mb" x1="355" y1="440" x2="590" y2="440"/><text class="label" x="472" y="430" text-anchor="middle">POST /visitors/{vis}/captures</text><line class="msg amber mb" x1="590" y1="485" x2="825" y2="485"/><text class="label" x="707" y="475" text-anchor="middle">CV75 clean capture + quality decision</text>
+<text class="phase" x="30" y="540">ACCEPTED</text><line class="msg ret green mb" x1="825" y1="575" x2="355" y2="575"/><text class="label" x="590" y="565" text-anchor="middle">accepted + JPEG + IDs</text><line class="msg green mb" x1="355" y1="620" x2="1060" y2="620"/><text class="label" x="707" y="610" text-anchor="middle">N1 stores CV75 result/reference</text><line class="msg ret blue mb" x1="355" y1="665" x2="120" y2="665"/><text class="label" x="237" y="655" text-anchor="middle">valid + preview</text>
+<text class="phase" x="30" y="720">REJECTED / CV75 RETAKE</text><line class="msg ret amber mb" x1="825" y1="755" x2="355" y2="755"/><text class="label" x="590" y="745" text-anchor="middle">rejected + reason</text><line class="msg ret blue mb" x1="355" y1="795" x2="120" y2="795"/><text class="label" x="237" y="785" text-anchor="middle">show reason + Retake</text><line class="msg blue mb" x1="120" y1="835" x2="590" y2="835"/><text class="label" x="355" y="825" text-anchor="middle">new CV75 capture command</text>
+</svg></div>
+<div class="note"><strong>責任界線：</strong>CV75 做登記、抓拍、品質判定與重拍；N1 只保存 Web 表單、轉送命令、保存 CV75 結果並供 Vlog 使用。</div>
+</section>
+
+<section id="seq-cv75-conversation">
+<div class="eye">5 · PRIMARY SEQUENCE C</div><h2>CV75 為每位訪客建立獨立 ConvoAI 對話</h2>
+<div class="diagram"><svg viewBox="0 0 1180 820" role="img" aria-label="CV75 per visitor ConvoAI sequence">
+<defs><marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs><style>.mc{marker-end:url(#ac)}</style>
+<rect class="actor" x="30" y="25" width="180" height="48" rx="9"/><text class="name" x="120" y="55" text-anchor="middle">Laptop Web</text><rect class="actor cv" x="265" y="25" width="180" height="48" rx="9"/><text class="name" x="355" y="55" text-anchor="middle">CV75 Controller</text><rect class="actor cv" x="500" y="25" width="180" height="48" rx="9"/><text class="name" x="590" y="55" text-anchor="middle">CV75 RTSA/Audio</text><rect class="actor cloud" x="735" y="25" width="180" height="48" rx="9"/><text class="name" x="825" y="55" text-anchor="middle">Agora RTC</text><rect class="actor cloud" x="970" y="25" width="180" height="48" rx="9"/><text class="name" x="1060" y="55" text-anchor="middle">ConvoAI API/Agent</text>
+<line class="life" x1="120" y1="73" x2="120" y2="790"/><line class="life" x1="355" y1="73" x2="355" y2="790"/><line class="life" x1="590" y1="73" x2="590" y2="790"/><line class="life" x1="825" y1="73" x2="825" y2="790"/><line class="life" x1="1060" y1="73" x2="1060" y2="790"/>
+<text class="phase" x="30" y="110">CV75 START</text><line class="msg blue mc" x1="120" y1="145" x2="355" y2="145"/><text class="label" x="237" y="135" text-anchor="middle">POST CV75 /conversations</text><line class="msg amber mc" x1="355" y1="190" x2="355" y2="225"/><text class="label" x="365" y="212">CV75 creates conv ID + unique channel</text><line class="msg green mc" x1="355" y1="260" x2="1060" y2="260"/><text class="label" x="707" y="250" text-anchor="middle">CV75 POST /start</text><line class="msg ret green mc" x1="1060" y1="305" x2="355" y2="305"/><text class="label" x="707" y="295" text-anchor="middle">Agent ID + bot UID</text><line class="msg amber mc" x1="355" y1="350" x2="590" y2="350"/><text class="label" x="472" y="340" text-anchor="middle">CV75 creates audio RTC connection</text><line class="msg violet mc" x1="590" y1="395" x2="825" y2="395"/><text class="label" x="707" y="385" text-anchor="middle">join ces-vlog-conv-{conv}</text>
+<text class="phase" x="30" y="450">CV75 AUDIO</text><line class="msg violet mc" x1="590" y1="485" x2="1060" y2="485"/><text class="label" x="825" y="475" text-anchor="middle">CV75 mic PCM → Agent</text><line class="msg ret violet mc" x1="1060" y1="530" x2="590" y2="530"/><text class="label" x="825" y="520" text-anchor="middle">Agent PCM → CV75 speaker</text>
+<text class="phase" x="30" y="585">CV75 STOP/CLEANUP</text><line class="msg blue mc" x1="120" y1="620" x2="355" y2="620"/><text class="label" x="237" y="610" text-anchor="middle">DELETE CV75 /conversations/{conv}</text><line class="msg amber mc" x1="355" y1="665" x2="590" y2="665"/><text class="label" x="472" y="655" text-anchor="middle">CV75 mute + clear queues + reset speaker</text><line class="msg green mc" x1="355" y1="710" x2="1060" y2="710"/><text class="label" x="707" y="700" text-anchor="middle">CV75 /stop + leave/destroy + log ended</text><line class="msg ret blue mc" x1="355" y1="755" x2="120" y2="755"/><text class="label" x="237" y="745" text-anchor="middle">200 ended</text>
+</svg></div>
+<div class="note"><strong>責任界線：</strong>conversation ID、Agent start/stop、audio channel、mic/speaker、speaker reset 與日誌全部在 CV75。Web 只發 start/stop request；N1 不參與 ConvoAI lifecycle。</div>
+</section>
+
+<section id="seq-n1-vlog">
+<div class="eye">6 · PRIMARY SEQUENCE D</div><h2>N1-655 使用 CV75 照片製作 Vlog</h2>
+<div class="diagram"><svg viewBox="0 0 1180 770" role="img" aria-label="N1 Vlog sequence">
+<defs><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs><style>.md{marker-end:url(#ad)}</style>
+<rect class="actor cv" x="30" y="25" width="180" height="48" rx="9"/><text class="name" x="120" y="55" text-anchor="middle">CV75 Accepted Photo</text><rect class="actor n1" x="265" y="25" width="180" height="48" rx="9"/><text class="name" x="355" y="55" text-anchor="middle">N1 Reference Store</text><rect class="actor n1" x="500" y="25" width="180" height="48" rx="9"/><text class="name" x="590" y="55" text-anchor="middle">Ambarella Booth Camera</text><rect class="actor n1" x="735" y="25" width="180" height="48" rx="9"/><text class="name" x="825" y="55" text-anchor="middle">N1 Match/Track</text><rect class="actor n1" x="970" y="25" width="180" height="48" rx="9"/><text class="name" x="1060" y="55" text-anchor="middle">N1 Vlog/Web</text>
+<line class="life" x1="120" y1="73" x2="120" y2="740"/><line class="life" x1="355" y1="73" x2="355" y2="740"/><line class="life" x1="590" y1="73" x2="590" y2="740"/><line class="life" x1="825" y1="73" x2="825" y2="740"/><line class="life" x1="1060" y1="73" x2="1060" y2="740"/>
+<line class="msg green md" x1="120" y1="135" x2="355" y2="135"/><text class="label" x="237" y="125" text-anchor="middle">portrait/full-body + visitor ID</text><line class="msg green md" x1="355" y1="180" x2="825" y2="180"/><text class="label" x="590" y="170" text-anchor="middle">N1 visitor reference</text><line class="msg violet md" x1="590" y1="240" x2="825" y2="240"/><text class="label" x="707" y="230" text-anchor="middle">independent booth frames</text><line class="msg amber md" x1="825" y1="285" x2="825" y2="330"/><text class="label" x="835" y="312">N1 match visitor + tracking ranges</text><line class="msg green md" x1="825" y1="370" x2="1060" y2="370"/><text class="label" x="942" y="360" text-anchor="middle">events + candidate clips</text><text class="phase" x="30" y="425">FINALIZE</text><line class="msg blue md" x1="1060" y1="460" x2="1060" y2="505"/><text class="label" x="1070" y="487">Leave OR 10 min OR next visitor</text><line class="msg amber md" x1="1060" y1="545" x2="825" y2="545"/><text class="label" x="942" y="535" text-anchor="middle">freeze + one finalize job</text><line class="msg green md" x1="825" y1="590" x2="1060" y2="590"/><text class="label" x="942" y="580" text-anchor="middle">clips + timeline + final.mp4</text><line class="msg ret blue md" x1="1060" y1="650" x2="1060" y2="700"/><text class="label" x="1070" y="680">Web view or delete</text>
+</svg></div>
+<div class="note"><strong>責任界線：</strong>N1 Vlog 不使用 CV75 RTC 畫面錄影。CV75 只提供 accepted 抓拍 reference；N1 用獨立 Booth camera 製作 Vlog。Booth camera SDK 由 Ambarella 提供，目前尚未提供。</div>
+</section>
+
+<section id="fallback">
+<div class="eye">7 · FALLBACK ONLY</div><h2>備案：單台 N1-655 等效接手 CV75</h2>
+<p>只有切換到備案時，N1-655 才新增「CV75 等效模組」。主方案的四張時序圖仍以 CV75 為唯一互動端。</p>
+<table><thead><tr><th>主方案 CV75 能力</th><th>備案 N1-655 等效能力</th><th>保持不變</th></tr></thead><tbody>
+<tr><td>訪客登記、姓名標籤</td><td>N1 Interaction Visitor API + face-label pipeline</td><td>registration/visitor ID 與 Web 流程</td></tr>
+<tr><td>抓拍、品質判定、重拍</td><td>N1 Interaction Camera/Capture 模組</td><td>capture ID/revision/result contract</td></tr>
+<tr><td>H.264 RTC publish</td><td>N1 RTSA publisher</td><td><code>ces-vlog-live</code> 與 Web subscriber</td></tr>
+<tr><td>mic/speaker + ConvoAI</td><td>N1 audio + per-visitor Agent/audio channel</td><td>conversation REST/state/cleanup/log</td></tr>
+<tr><td>—</td><td>N1 Vlog 模組仍使用獨立 Booth camera</td><td>reference → match → tracking → final Vlog</td></tr>
+</tbody></table>
+<div class="note warn"><strong>備案程式要獨立分層：</strong>N1 Interaction 模組等效 CV75；N1 Vlog 模組維持原責任。即使兩者跑在同一台 N1，也不能把 interaction camera 與 Booth camera、conversation state 與 Vlog state 混在一起。</div>
+</section>
+
+<section id="api">
+<div class="eye">8 · PRIMARY API OWNERSHIP</div><h2>主方案 API 誰提供</h2>
+<table><thead><tr><th>提供者</th><th>API</th><th>責任</th></tr></thead><tbody>
+<tr><td><strong>N1</strong></td><td><code>POST /api/registrations</code></td><td>保存 Web 表單與 consent；產生共同 ID。</td></tr>
+<tr><td><strong>CV75</strong></td><td><code>POST /device/v1/visitors</code></td><td>CV75 設備端訪客登記。</td></tr>
+<tr><td><strong>CV75</strong></td><td><code>POST /device/v1/visitors/{vis}/captures</code></td><td>CV75 抓拍、品質判定與重拍。</td></tr>
+<tr><td><strong>N1</strong></td><td><code>POST /api/capture-results</code></td><td>保存 CV75 rejected JSON 或 accepted multipart JPEG。</td></tr>
+<tr><td><strong>CV75</strong></td><td><code>POST /device/v1/conversations</code></td><td>CV75 建立該訪客 Agent/audio channel。</td></tr>
+<tr><td><strong>CV75</strong></td><td><code>DELETE /device/v1/conversations/{conv}</code></td><td>CV75 完整停止與清理對話。</td></tr>
+<tr><td><strong>N1</strong></td><td><code>GET /api/visitors/{vis}/vlog</code></td><td>查詢 Vlog 狀態與成片。</td></tr>
+<tr><td><strong>N1</strong></td><td><code>DELETE /api/visitors/{vis}</code></td><td>刪除所有 Visitor/Vlog 資料。</td></tr>
+</tbody></table>
+</section>
+
+<section id="status">
+<div class="eye">9 · IMPLEMENTATION STATUS</div><h2>文件與程式狀態</h2>
+<table><thead><tr><th>部分</th><th>狀態</th></tr></thead><tbody>
+<tr><td>本文件</td><td class="ok">已同步為主架構文件</td></tr>
+<tr><td>CV75 visitor/capture/quality/retake</td><td class="ok">OpenAPI、N1 callback 與 N1-hosted CV75 simulator 已實作；實機 BSP/HTTPS adapter 待移植</td></tr>
+<tr><td>CV75 per-visitor ConvoAI lifecycle</td><td class="ok">模擬 REST/log 與共用 C++ state/PCM gate/cleanup 已實作；production ConvoAI/RTSA client 待接</td></tr>
+<tr><td>N1 Booth camera</td><td class="todo">等待 Ambarella SDK，不做 V4L2/檔案 camera fallback</td></tr>
+<tr><td>N1 Vlog producers</td><td class="todo">reference match/tracking/clips/renderer 待實作</td></tr>
+<tr><td>N1-655 全功能備案</td><td class="ok">已以獨立 <code>n1-655/cv75-simulator</code> 與 <code>n1-655/vlog-service</code> 模組實作控制面</td></tr>
+</tbody></table>
+<div class="note red"><strong>實機邊界：</strong>目前完成的是 N1 上的 CV75 等效模擬鏈與可移植共用 C++；CV75 Ambarella BSP/HTTPS/production ConvoAI client 及 N1 Booth camera producer 尚未完成，不能宣稱實機全鏈完成。</div>
+<div class="note"><strong>代碼分離：</strong><code>n1-655/web</code>、<code>n1-655/vlog-service</code>、<code>n1-655/cv75-simulator</code> 與 <code>cv75</code> 為四個獨立目錄；替換實機時 Web/Vlog 不需搬到 CV75。</div>
+</section>
+</main></body></html>

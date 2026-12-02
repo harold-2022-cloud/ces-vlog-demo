@@ -27,18 +27,18 @@
       <div class="eyebrow">N1-655 VISITOR BACKEND</div>
       <h1>訪客 submit、兩張照片、Vlog artifacts 與真刪除</h1>
       <p class="lead">本文件同時是資料模型、REST contract 與剩餘硬體移植計畫。Canonical root 固定為 <code>/home/lychee/ces-vlog-data</code>；SQLite 管 metadata，filesystem 管 binary objects，兩者只能由 N1 Visitor service 寫入。</p>
-      <div class="badges"><span class="badge done">REST backend 已實作</span><span class="badge done">Web RTC frame capture 已實作</span><span class="badge done">SQLite + atomic storage 已實作</span><span class="badge done">全量刪除已實作</span><span class="badge planned">CV75 hardware adapter 待移植</span></div>
+      <div class="badges"><span class="badge done">REST backend 已實作</span><span class="badge done">Browser 不擷取 JPEG</span><span class="badge done">SQLite + atomic storage 已實作</span><span class="badge done">全量刪除已實作</span><span class="badge planned">實機 CV75 BSP adapter 待移植</span></div>
     </header>
 
     <section id="truth">
       <h2>1. 現在的實作事實</h2>
-      <p class="lead">先前「沒有 Visitor backend、圖片不會保存」已不再成立。現在可執行服務在 <a href="../n1-service/server.py">n1-service/server.py</a>；Web 的按鈕也已從 UI mock 改成 REST 呼叫。</p>
+      <p class="lead">先前「沒有 Visitor backend、圖片不會保存」已不再成立。現在可執行服務在 <a href="../n1-655/vlog-service/server.py">n1-655/vlog-service/server.py</a>；N1-hosted CV75 simulator 以正式 CV75 REST contract 提供 clean snapshot，不再使用 Browser JPEG fallback。</p>
       <div class="grid">
-        <article class="card"><h3>Browser</h3><p>submit 寫 registration/consent；拍照從 Agora Web SDK 正在播放的 RTC <code>&lt;video&gt;</code> 擷取 JPEG；token 只放 tab <code>sessionStorage</code>。</p></article>
+        <article class="card"><h3>Browser</h3><p>只提交 registration/consent、要求 portrait/full-body、查詢/刪除 Vlog。正式流程不從 <code>&lt;video&gt;</code> canvas 擷取照片；deletion token 只放 tab <code>sessionStorage</code>。</p></article>
         <article class="card"><h3>N1 Visitor service</h3><p>監聽 <code>127.0.0.1:8082</code>，執行 input validation、idempotency、SQLite transaction、object write、artifact ingestion 與 deletion。</p></article>
         <article class="card"><h3>HTTPS gateway</h3><p><code>/api/token/generate</code> 繼續去 <code>:8081</code>；Visitor、capture、object、Vlog、delete routes 去 <code>:8082</code>。</p></article>
       </div>
-      <div class="note truth"><strong>邊界：</strong>目前照片來源是 RTSA 測試 H.264 在 Browser 的真實 decoded frame，用來先走通資料鏈路。它不是 CV75 sensor snapshot；沒有 frame 時 UI 會報錯，不會生成假照片。CV75 移植後改由 device-key endpoint 上傳，Browser contract 不變。</div>
+      <div class="note truth"><strong>邊界：</strong>Web 只建立抓拍 request，不從 RTC 畫面擷取或上傳 JPEG。現在由 N1-hosted CV75 simulator 模擬 CV75 clean sensor branch、品質判定及 callback；換成實機時保持相同 contract，只替換 CV75 base URL。</div>
     </section>
 
     <section id="plan">
@@ -46,18 +46,18 @@
       <div class="table-wrap"><table><thead><tr><th>Phase</th><th>交付物</th><th>狀態</th><th>完成條件</th></tr></thead><tbody>
         <tr><td>P0</td><td>SQLite schema、storage layout、ID/state/idempotency/deletion model</td><td><span class="state done">完成</span></td><td>DDL 可建立 DB；foreign key check 為空。</td></tr>
         <tr><td>P1</td><td>Visitor REST：submit、capture request/upload、query、retake、delete</td><td><span class="state done">完成</span></td><td>HTTP lifecycle test 從 201 到 deletion completed。</td></tr>
-        <tr><td>P2</td><td>Web：表單接 API、RTC frame → JPEG、Vlog query、真 delete</td><td><span class="state done">完成</span></td><td>Gateway same-origin route 可建立 registration。</td></tr>
+        <tr><td>P2</td><td>Web：表單接 API、抓拍 request、拒絕原因/重拍、Vlog query、離開與真 delete；不擷取 JPEG</td><td><span class="state done">完成</span></td><td>Gateway same-origin routes 可走完整 simulator lifecycle。</td></tr>
         <tr><td>P3</td><td>embedding、tracking、clip、timeline、final Vlog ingestion contract</td><td><span class="state done">完成 storage contract</span></td><td>Producer 可用 device key 寫入，GET Vlog 可列出 objects。</td></tr>
-        <tr><td>P3.1</td><td>Conversation session：Web start/stop、ConvoAI Agent、CV75 RTSA audio gate</td><td><span class="state done">已實作</span></td><td>Agent start 成功後才開 gate；Stop 先 reset speaker 再停 Agent；ID/狀態落 SQLite。</td></tr>
-        <tr><td>P4</td><td>CV75 camera snapshot adapter：clean frame → full-body/portrait JPEG</td><td><span class="state planned">待 CV75 移植</span></td><td>CV75 接 capture ID，上傳兩張 JPEG，checksum 與 N1 一致。</td></tr>
-        <tr><td>P5</td><td>N1 model producers：embedding、tracker、clip selector、renderer</td><td><span class="state planned">待模型/媒體管線</span></td><td>實際 artifacts 經現有 endpoints 寫入；不直接操作 DB。</td></tr>
+        <tr><td>P3.1</td><td>CV75 per-visitor conversation lifecycle</td><td><span class="state done">共用 C++／模擬器完成</span></td><td>Web 呼叫 CV75；CV75 建立獨立 conversation/Agent/audio channel，執行 start/stop 並記錄。實機只待 RTSA/ConvoAI adapter 與憑證。</td></tr>
+        <tr><td>P4</td><td>CV75 camera snapshot adapter：clean frame → full-body/portrait JPEG</td><td><span class="state planned">contract／模擬器完成，BSP 待移植</span></td><td>實機 CV75 接 capture ID、執行品質判定並 callback accepted/rejected；accepted 才上傳 JPEG。</td></tr>
+        <tr><td>P5</td><td>N1 Ambarella camera input + embedding、tracker、clip selector、renderer</td><td><span class="state planned">等待 Ambarella / 媒體管線</span></td><td>目前不做 V4L2 或檔案輸入 fallback；Ambarella 提供後，artifacts 經 service endpoints 寫入，不直接操作 DB。</td></tr>
         <tr><td>P6</td><td>Production hardening：systemd、backup policy、disk quota、metrics</td><td><span class="state planned">產品化</span></td><td>重啟復原、低磁碟拒寫、告警與 retention 測試通過。</td></tr>
       </tbody></table></div>
     </section>
 
     <section id="ownership">
       <h2>3. Ownership 與資料流</h2>
-      <div class="flow"><div><b>Web</b>PII + consent</div><div><b>N1 REST</b>validate + IDs</div><div><b>SQLite</b>metadata truth</div><div><b>Object store</b>binary truth</div><div><b>CV75 / N1 producers</b>device-key writes</div></div>
+      <div class="flow"><div><b>Web</b>PII + consent</div><div><b>N1 REST</b>validate + IDs</div><div><b>SQLite</b>metadata truth</div><div><b>Object store</b>binary truth</div><div><b>CV75 + wired-camera pipeline</b>capture / tracking artifacts</div></div>
       <div class="note warning"><strong>禁止：</strong>Web 傳 filesystem path；CV75 直接開 SQLite；RTM 傳姓名/email/JPEG/embedding；檔名含姓名；log 記 deletion token 或 device key。</div>
     </section>
 
@@ -87,8 +87,7 @@
       <div class="table-wrap"><table><thead><tr><th>Table</th><th>Purpose</th><th>核心欄位 / invariant</th><th>刪除</th></tr></thead><tbody>
         <tr><td><strong>registrations</strong></td><td>表單與 workflow root</td><td><code>reg_*</code>, display_name, email, state, deletion_secret_nonce/hash, row_version</td><td>成功 purge 時刪除 PII</td></tr>
         <tr><td><strong>consent_records</strong></td><td>當時同意的 notice snapshot</td><td>notice_version + notice_sha256 + accepted_at_ms</td><td>registration cascade</td></tr>
-        <tr><td><strong>capture_requests</strong></td><td>全身/頭像與重拍</td><td><code>(registration, kind, revision)</code> unique；每 kind 只有一個 active</td><td>registration cascade</td></tr>
-        <tr><td><strong>conversation_sessions</strong></td><td>Web 控制的 ConvoAI 會話</td><td><code>conv_*</code>、agent request/ID、RTC channel/UID、audio gate、expiry；每 registration 只有一個 open session</td><td>registration cascade</td></tr>
+        <tr><td><strong>capture_requests</strong></td><td>全身/頭像、品質結果與重拍</td><td><code>(registration, kind, revision)</code> unique；capture ID 綁定 visitor/kind；target state 加入 accepted/rejected 與 quality reason</td><td>registration cascade</td></tr>
         <tr><td><strong>visitors</strong></td><td>兩張照片後的 processing subject</td><td>registration 1:1；opaque <code>vis_*</code></td><td>主刪除入口</td></tr>
         <tr><td><strong>media_objects</strong></td><td>所有 binary/file manifest</td><td>relative_path unique；byte_size；sha256；active/superseded/trash</td><td>visitor cascade + file purge</td></tr>
         <tr><td><strong>embeddings</strong></td><td>模型向量版本</td><td>source capture、model/version、dimension；每 visitor 一個 active</td><td>visitor cascade</td></tr>
@@ -98,7 +97,7 @@
         <tr><td><strong>deletion_jobs/items</strong></td><td>可驗證刪除結果</td><td>subject hash、counts、byte total、object hash</td><td>保留非 PII audit</td></tr>
         <tr><td><strong>audit_events</strong></td><td>安全事件</td><td>resource hash；不得寫 PII/token/path body</td><td>retention policy</td></tr>
       </tbody></table></div>
-      <p class="note">ID 是 server 產生的 time-sortable opaque ID：<code>reg_</code>、<code>conv_</code>、<code>vis_</code>、<code>cap_</code>、<code>obj_</code>、<code>emb_</code>、<code>clip_</code>、<code>vlog_</code>、<code>del_</code>。時間一律 UTC Unix epoch milliseconds；CV75 monotonic timestamp 只用於同機排序。</p>
+      <p class="note">N1 server 產生的 time-sortable opaque ID 包含 <code>reg_</code>、<code>vis_</code>、<code>cap_</code>、<code>obj_</code>、<code>emb_</code>、<code>clip_</code>、<code>vlog_</code>、<code>del_</code>。CV75 另產生 <code>conv_</code> 並以 registration/visitor opaque ID 關聯，但不把 Agent lifecycle 放進 N1 Visitor DB。時間一律 UTC Unix epoch milliseconds；CV75 monotonic timestamp 只用於同機排序。</p>
     </section>
 
     <section id="storage">
@@ -138,15 +137,16 @@ Idempotency-Key: web-...
     "notice_sha256":"fb1abe..."
   }
 }</pre></article>
-        <article class="card api"><h3>Capture / retake</h3><pre>POST /api/registrations/{reg}/captures
+        <article class="card api"><h3>Capture / retake</h3><pre>// Web → N1：只要求抓拍
+POST /api/registrations/{reg}/captures
 X-Deletion-Token: ...
-{"capture_types":["full_body"]}
+{"capture_types":["portrait","full_body"]}
 
-POST /api/captures/{cap}/image
-Content-Type: image/jpeg
-X-Captured-At-Ms: 1796...
-X-Deletion-Token: ...
-&lt;JPEG bytes&gt;</pre></article>
+// CV75 → N1：品質結果；accepted 才附正式 JPEG
+POST /api/capture-results
+X-Device-Key: ...
+Content-Type: multipart/form-data
+quality metadata + optional image.jpg</pre></article>
         <article class="card api"><h3>Delete</h3><pre>DELETE /api/visitors/{vis}
 X-Deletion-Token: ...
 
@@ -160,24 +160,38 @@ X-Deletion-Token: ...
       </div>
       <div class="table-wrap"><table><thead><tr><th>Route</th><th>Auth</th><th>實作</th><th>用途</th></tr></thead><tbody>
         <tr><td><code>POST /registrations</code></td><td>same-origin + idempotency</td><td><span class="state done">完成</span></td><td>PII/consent</td></tr>
-        <tr><td><code>POST /captures/{id}/image</code></td><td>deletion capability</td><td><span class="state done">完成</span></td><td>Browser RTC simulator JPEG</td></tr>
-        <tr><td><code>POST /v1/visitors</code></td><td>device key</td><td><span class="state done">完成</span></td><td>CV75 multipart two-image upload</td></tr>
+        <tr><td><code>POST CV75 /device/v1/visitors</code></td><td>device-control token</td><td><span class="state done">模擬器完成</span></td><td>只登記 visitor ID/name label；實機 adapter 待接。</td></tr>
+        <tr><td><code>POST CV75 /device/v1/visitors/{id}/captures</code></td><td>device-control token</td><td><span class="state done">模擬器完成</span></td><td>以 capture ID/kind/revision 要求抓拍或重拍。</td></tr>
+        <tr><td><code>POST /api/capture-results</code></td><td>device key</td><td><span class="state done">完成</span></td><td>accepted/rejected + reason；accepted 才保存 JPEG。</td></tr>
         <tr><td><code>POST /v1/visitors/{id}/artifacts/{kind}</code></td><td>device key</td><td><span class="state done">完成</span></td><td>embedding/export/clip/timeline/final</td></tr>
         <tr><td><code>GET /visitors/{id}/vlog</code></td><td>deletion capability</td><td><span class="state done">完成</span></td><td>Web Vlog status</td></tr>
+        <tr><td><code>POST /visitors/{id}/leave</code></td><td>deletion capability</td><td><span class="state done">完成</span></td><td>冪等建立 pending finalize job</td></tr>
         <tr><td><code>DELETE /visitors/{id}</code></td><td>deletion capability</td><td><span class="state done">完成</span></td><td>全量 purge</td></tr>
       </tbody></table></div>
     </section>
 
     <section id="capture">
-      <h2>8. Submit / capture 時序</h2>
-      <div class="diagram"><svg viewBox="0 0 1080 610" role="img" aria-labelledby="cap-title cap-desc">
-        <title id="cap-title">Visitor submit and capture sequence</title><desc id="cap-desc">The browser submits consent through the HTTPS gateway, requests a capture, extracts a current RTC frame, and uploads a JPEG. N1 atomically stores the object and commits SQLite.</desc>
-        <defs><marker id="arrow2" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 Z" fill="#56a8ff"/></marker></defs>
-        <g class="svg-title"><text x="90" y="32">Browser</text><text x="330" y="32">HTTPS gateway</text><text x="590" y="32">N1 REST :8082</text><text x="850" y="32">SQLite + objects</text></g>
-        <g stroke="#344157"><line x1="110" y1="45" x2="110" y2="580"/><line x1="370" y1="45" x2="370" y2="580"/><line x1="630" y1="45" x2="630" y2="580"/><line x1="900" y1="45" x2="900" y2="580"/></g>
-        <g stroke="#56a8ff" stroke-width="2" marker-end="url(#arrow2)"><line x1="110" y1="90" x2="370" y2="90"/><line x1="370" y1="130" x2="630" y2="130"/><line x1="630" y1="175" x2="900" y2="175"/><line x1="630" y1="220" x2="110" y2="220"/><line x1="110" y1="285" x2="630" y2="285"/><line x1="630" y1="330" x2="110" y2="330"/><line x1="110" y1="395" x2="630" y2="395"/><line x1="630" y1="445" x2="900" y2="445"/><line x1="900" y1="500" x2="630" y2="500"/><line x1="630" y1="545" x2="110" y2="545"/></g>
-        <g class="svg-copy"><text x="220" y="80">POST /api/registrations</text><text x="450" y="120">route to Visitor service</text><text x="720" y="165">registration + consent TX</text><text x="300" y="210">201 reg + deletion capability</text><text x="280" y="275">POST /registrations/{id}/captures</text><text x="330" y="320">202 cap_id + upload URL</text><text x="185" y="375">canvas.toBlob(current RTC frame)</text><text x="280" y="385"></text><text x="300" y="420">POST JPEG bytes</text><text x="705" y="435">tmp → hash → fsync → rename</text><text x="710" y="490">SQLite commit</text><text x="300" y="535">201 object SHA + visitor state</text></g>
+      <h2>8. 正式 Submit / CV75 capture 時序</h2>
+      <div class="diagram"><svg viewBox="0 0 1120 700" role="img" aria-labelledby="cap-title cap-desc">
+        <title id="cap-title">Visitor submit and CV75 clean capture sequence</title><desc id="cap-desc">The browser submits consent to N1. N1 creates capture IDs and sends visitor and capture commands to CV75. CV75 captures clean frames and uploads JPEG files to N1, which atomically stores objects and commits SQLite.</desc>
+        <defs><marker id="arrow2" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 Z" fill="#56a8ff"/></marker><marker id="arrow2g" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0,0 L9,3.5 L0,7 Z" fill="#54d89a"/></marker></defs>
+        <g class="svg-title"><text x="65" y="32">Browser</text><text x="285" y="32">N1 HTTPS</text><text x="505" y="32">N1 Visitor API</text><text x="735" y="32">CV75</text><text x="950" y="32">SQLite + objects</text></g>
+        <g stroke="#344157"><line x1="95" y1="45" x2="95" y2="670"/><line x1="315" y1="45" x2="315" y2="670"/><line x1="545" y1="45" x2="545" y2="670"/><line x1="765" y1="45" x2="765" y2="670"/><line x1="995" y1="45" x2="995" y2="670"/></g>
+        <g stroke="#56a8ff" stroke-width="2" marker-end="url(#arrow2)">
+          <line x1="95" y1="85" x2="315" y2="85"/><line x1="315" y1="125" x2="545" y2="125"/><line x1="545" y1="170" x2="995" y2="170"/><line x1="545" y1="215" x2="95" y2="215"/>
+          <line x1="95" y1="275" x2="545" y2="275"/><line x1="545" y1="325" x2="765" y2="325"/><line x1="765" y1="385" x2="765" y2="430"/>
+        </g>
+        <g stroke="#54d89a" stroke-width="2" marker-end="url(#arrow2g)">
+          <line x1="765" y1="470" x2="545" y2="470"/><line x1="545" y1="520" x2="995" y2="520"/><line x1="995" y1="570" x2="545" y2="570"/><line x1="545" y1="620" x2="95" y2="620"/>
+        </g>
+        <g class="svg-copy">
+          <text x="145" y="75">POST /api/registrations</text><text x="345" y="115">same-origin route</text><text x="650" y="160">registration + consent TX</text><text x="270" y="205">201 reg + deletion capability</text>
+          <text x="210" y="265">POST /registrations/{id}/captures</text><text x="600" y="315">capture ID + kind + revision</text><text x="775" y="405">clean capture + quality validation</text>
+          <text x="600" y="460">accepted/rejected + reason + optional JPEG</text><text x="690" y="510">accepted: hash/store · rejected: record only</text><text x="720" y="560">SQLite commit</text><text x="275" y="610">Web shows valid or reason + Retake</text>
+        </g>
       </svg></div>
+      <div class="note truth"><strong>照片的 canonical source 是 CV75 clean branch。</strong>accepted portrait/full-body 是 N1 在獨立有線展位攝像頭中識別訪客的 reference。Web 顯示的 CV75 RTC H.264 只作即時展示，不是 N1 Vlog 錄影來源；CV75 抓拍不可中斷 H.264 publication。</div>
+      <div class="note warning"><strong>抓拍有效性：</strong>只有 <code>accepted</code> 可成為 embedding/Vlog reference。<code>rejected</code> 必須回傳標準 reason code，Web 顯示可理解的說明與「重新拍攝」；重拍建立新 capture ID 和 revision。</div>
       <div class="note"><strong>Retake：</strong>每次重新 request 都將舊 capture/media 設為 <code>superseded</code>，建立 revision + 1。只有新 revision active；舊 object 保留到訪客刪除或 retention cleanup，避免 transaction 中途失去上一張可用照片。</div>
     </section>
 
@@ -207,7 +221,8 @@ X-Deletion-Token: ...
 
     <section id="validation">
       <h2>11. 已自動驗證的案例</h2>
-      <pre>python3 -m unittest discover -s n1-service/tests -v</pre>
+      <pre>python3 -m unittest discover -s n1-655/vlog-service/tests -v
+cv75/test.sh</pre>
       <div class="table-wrap"><table><thead><tr><th>Case</th><th>Expected</th><th>Coverage</th></tr></thead><tbody>
         <tr><td>registration + same Idempotency-Key retry</td><td>同一 reg/token；不重複 row</td><td><span class="state done">通過</span></td></tr>
         <tr><td>capture without capability</td><td>401</td><td><span class="state done">通過</span></td></tr>
@@ -225,9 +240,9 @@ X-Deletion-Token: ...
     <section id="files">
       <h2>12. 程式與文檔位置</h2>
       <div class="grid">
-        <article class="card"><h3>N1 service</h3><p><a href="../n1-service/server.py">server.py</a><br><a href="../n1-service/schema.sql">schema.sql</a><br><a href="../n1-service/tests/test_api.py">tests/test_api.py</a></p></article>
-        <article class="card"><h3>Web integration</h3><p><a href="../web/assets/app.js">web/assets/app.js</a><br><a href="../web/https_server.js">web/https_server.js</a><br><a href="../web/cv75-register.html">web/cv75-register.html</a></p></article>
-        <article class="card"><h3>Whole-chain docs</h3><p><a href="integration-guide.html">integration-guide.html</a><br><a href="cv75-porting-guide.html">cv75-porting-guide.html</a><br><a href="architecture.html">architecture.html</a><br><a href="../n1-service/README.md">n1-service/README.md</a></p></article>
+        <article class="card"><h3>N1 service</h3><p><a href="../n1-655/vlog-service/server.py">server.py</a><br><a href="../n1-655/vlog-service/schema.sql">schema.sql</a><br><a href="../n1-655/vlog-service/tests/test_api.py">tests/test_api.py</a></p></article>
+        <article class="card"><h3>Web + CV75 simulator</h3><p><a href="../n1-655/web/assets/app.js">web/assets/app.js</a><br><a href="../n1-655/web/https_server.js">web/https_server.js</a><br><a href="../n1-655/cv75-simulator/server.py">cv75-simulator/server.py</a></p></article>
+        <article class="card"><h3>CV75 + docs</h3><p><a href="../cv75/src/cv75_integration.cpp">cv75_integration.cpp</a><br><a href="../cv75/openapi.yaml">openapi.yaml</a><br><a href="integration-guide.html">integration-guide.html</a><br><a href="cv75-porting-guide.html">cv75-porting-guide.html</a></p></article>
       </div>
     </section>
     <div class="footer">CES Vlog Demo · Local repository documentation · No external assets or network dependency.</div>

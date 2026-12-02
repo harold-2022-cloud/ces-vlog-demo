@@ -38,6 +38,8 @@ std::string usage(const char *program) {
   --disable-rtm        skip RTM login, subscribe and publish probe
   --video PATH         Annex-B H.264 with AUD NAL units
   --audio PATH         signed 16-bit little-endian, 16 kHz, mono PCM
+  --disable-video      do not open or publish the H.264 fixture
+  --disable-audio      do not open or publish the PCM fixture
   --width N            encoded video width, default 352
   --height N           encoded video height, default 288
   --fps N              encoded video frame rate, default 25
@@ -78,6 +80,8 @@ Config parse_config(int argc, char **argv) {
     else if (option == "--disable-rtm") config.enable_rtm = false;
     else if (option == "--video") config.video_path = require_value(i, option);
     else if (option == "--audio") config.audio_path = require_value(i, option);
+    else if (option == "--disable-video") config.enable_video = false;
+    else if (option == "--disable-audio") config.enable_audio = false;
     else if (option == "--log-dir") config.log_dir = require_value(i, option);
     else if (option == "--evidence-dir") config.evidence_dir = require_value(i, option);
     else if (option == "--width") config.width = parse_positive(option, require_value(i, option));
@@ -90,6 +94,9 @@ Config parse_config(int argc, char **argv) {
   }
 
   if (!config.validate_only) {
+    if (!config.enable_video && !config.enable_audio) {
+      throw std::runtime_error("video and audio cannot both be disabled");
+    }
     if (config.app_id.size() != 32) throw std::runtime_error("AGORA_APP_ID must contain 32 characters");
     if (config.channel.empty()) throw std::runtime_error("AGORA_CHANNEL is required");
     if (config.token.empty()) throw std::runtime_error("AGORA_TOKEN is required");

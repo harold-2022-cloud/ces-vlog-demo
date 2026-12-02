@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="CV75 visitor registration and capture" />
+    <title>CV75 Visitor Registration</title>
+    <link rel="stylesheet" href="assets/styles.css?v=rtsa-http-recv-20261201" />
+  </head>
+  <body data-page="registration">
+    <header class="topbar">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">C</span>
+        <span><strong>CV75 Visitor Experience</strong><small>Registration & capture</small></span>
+      </a>
+      <div class="health-row" aria-label="system status">
+        <span class="health" id="rtc-health"><i></i><span>RTC CONNECTING</span></span>
+        <span class="health"><i class="good"></i>RTSA-LITE</span>
+        <span class="health" id="publisher-health"><i></i><span>UID 4001 WAITING</span></span>
+        <span class="health device">N1-655 · 192.168.0.15</span>
+      </div>
+    </header>
+
+    <nav class="stepper" aria-label="registration steps">
+      <button class="step active" data-step-target="register"><span>1</span>Visitor info</button>
+      <button class="step" data-step-target="capture"><span>2</span>Photo capture</button>
+      <button class="step" data-step-target="label"><span>3</span>Live label</button>
+    </nav>
+
+    <main class="registration-layout">
+      <section class="video-card" aria-label="CV75 live video preview">
+        <div class="video-toolbar">
+          <div><span class="live-pill offline" id="live-pill">OFFLINE</span><strong>RTSA-Lite SDK H.264 test stream</strong></div>
+          <span class="timecode" id="timecode">14:32:08.120</span>
+        </div>
+        <div class="mock-live-view" id="live-view">
+          <div id="rtc-video-player" aria-label="RTSA RTC video player"></div>
+          <div class="booth-grid"></div>
+          <div class="person-shape"><span class="person-head"></span><span class="person-body"></span></div>
+          <div class="full-body-guide"><span>FULL BODY SAFE AREA</span></div>
+          <div class="face-box"><span class="face-label" id="face-label">Unknown visitor · 96%</span></div>
+          <div class="rtc-connect-panel" id="rtc-connect-panel">
+            <strong id="rtc-status-title">Connecting to RTSA stream</strong>
+            <span id="rtc-status-detail">Channel ces-vlog-live · publisher UID 4001</span>
+            <button id="connect-rtc" type="button">Connect live stream</button>
+          </div>
+          <div class="stream-meta"><span id="stream-format">352 × 288 · H.264 · 25 fps</span><span id="network-status">RTC not connected</span></div>
+        </div>
+        <div class="convo-strip">
+          <div class="agent-orb"><span></span><span></span><span></span></div>
+          <div class="rtc-audio-copy"><small id="convo-status">CV75 CONVOAI · IDLE</small><p id="convo-copy">Start creates a fresh visitor conversation on CV75. The browser never joins or plays the ConvoAI audio channel.</p></div>
+          <button class="rtc-audio-button" id="conversation-toggle" type="button">Start conversation</button>
+        </div>
+      </section>
+
+      <section class="task-card">
+        <div class="task-panel active" data-panel="register">
+          <p class="kicker">VISITOR INFORMATION</p>
+          <h1>Join the Vlog experience</h1>
+          <p class="lead">Enter the information you want displayed. No account, email, or identity verification is required.</p>
+
+          <form id="visitor-form" novalidate>
+            <label class="field-label" for="display-name">Display name</label>
+            <input id="display-name" name="display_name" type="text" value="Alex Chen" autocomplete="off" />
+
+            <label class="field-label" for="visitor-email">Email <span>optional</span></label>
+            <input id="visitor-email" name="email" type="text" value="alex@example.com" autocomplete="off" />
+
+            <div class="notice-card">
+              <strong>What happens next</strong>
+              <ul>
+                <li>We capture one full-body image and one portrait.</li>
+                <li>CV75 adds your display name to the live video.</li>
+                <li>N1-655 finds your booth moments and creates a short Vlog.</li>
+                <li>You can watch it and delete everything before leaving.</li>
+              </ul>
+            </div>
+
+            <label class="consent-row">
+              <input id="consent" type="checkbox" checked />
+              <span>I agree to photo capture and local Vlog creation for this demo.</span>
+            </label>
+
+            <p class="inline-status" id="form-status" role="status" aria-live="polite"></p>
+
+            <button class="primary-button" type="submit">Continue to photo capture</button>
+          </form>
+        </div>
+
+        <div class="task-panel" data-panel="capture">
+          <p class="kicker amber">PHOTO CAPTURE</p>
+          <h1>Capture two reference images</h1>
+          <p class="lead">Stand inside the frame and look toward the CV75 camera.</p>
+          <div class="capture-grid">
+            <button class="capture-slot" type="button" data-capture="body">
+              <span class="capture-preview body-preview"><i></i></span>
+              <strong>Full body</strong><small id="body-status">Ready to capture</small>
+            </button>
+            <button class="capture-slot" type="button" data-capture="portrait">
+              <span class="capture-preview portrait-preview"><i></i></span>
+              <strong>Portrait</strong><small id="portrait-status">Ready to capture</small>
+            </button>
+          </div>
+          <div class="capture-tip"><span>Tip</span> Keep one person in frame and avoid strong backlight.</div>
+          <button class="primary-button" id="complete-registration" type="button">Save visitor & update label</button>
+          <button class="text-button" type="button" data-step-target="register">Back to visitor info</button>
+        </div>
+
+        <div class="task-panel" data-panel="label">
+          <div class="success-ring">✓</div>
+          <p class="kicker green">REGISTRATION SAVED</p>
+          <h1>Your live label is ready</h1>
+          <p class="lead">The same RTC stream now shows your display name. No reconnect was needed.</p>
+          <div class="identity-card">
+            <div class="identity-avatar">AC</div>
+            <div><small>VISITOR</small><strong id="saved-name">Alex Chen</strong><span id="registration-id">CES-024-A8F2</span></div>
+            <b>Synced to N1-655</b>
+          </div>
+          <div class="handoff-list"><span class="done">✓</span><div><strong>Photos saved locally</strong><small>Full body + portrait</small></div></div>
+          <div class="handoff-list"><span class="done">✓</span><div><strong>Face label updated</strong><small>Visible in the live H.264 stream</small></div></div>
+          <div class="handoff-list"><span class="progress-dot"></span><div><strong>N1-655 is watching for your moments</strong><small>Use the Vlog screen when you are ready to leave</small></div></div>
+          <a class="primary-button link-button" href="n1-vlog.html">Open N1-655 Vlog screen</a>
+          <button class="text-button" id="new-visitor" type="button">Register another visitor</button>
+        </div>
+      </section>
+    </main>
+
+    <script src="assets/agora-rtc-sdk-ng.js?v=4.24.0"></script>
+    <script src="assets/app.js?v=rtsa-http-recv-20261201"></script>
+  </body>
+</html>
