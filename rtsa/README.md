@@ -47,6 +47,9 @@ scripts/stop_live_demo.sh
 CV75 simulator 在每位訪客按「開始對話」時，才使用
 `run_conversation_audio.sh` 建立獨立 audio RTC process/channel；結束時停止 PCM、
 清 queue、reset speaker、停止該 ConvoAI Agent 並離開 audio channel。
+兩個 runner 都向 N1 token service 取得短效 RTC token，但 channel/UID scope 不同；
+ConvoAI `/start`、`/stop` 另外使用 CV75 server-side access token。Agora App
+Certificate 不部署到 CV75 或 Browser。
 
 ## Build products
 

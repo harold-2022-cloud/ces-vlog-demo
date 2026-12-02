@@ -85,7 +85,8 @@ RTC join/subscribe。正式產品仍應使用可信任 HTTPS。
 - [docs/service-architecture.html](docs/service-architecture.html)：完整角色分工、主方案／
   N1 備案、流程圖、時序圖、REST 與媒體鏈路；此檔同步自 `/root/vlog` 的總體文檔。
 - [docs/integration-guide.html](docs/integration-guide.html)：HTTPS service request、RTSA
-  RTC/RTM 實際程式、CV75 音視頻採集、Web REST 呼叫、N1 storage 與四張時序圖。
+  RTC 實際程式、CV75 音視頻採集、RTC/ConvoAI token、Web REST 嚴格呼叫順序、
+  N1 storage、總覽場景圖與完整時序圖。
 - [docs/data-model.html](docs/data-model.html)：Visitor SQLite/objects 資料結構、API
   payload、submit/capture/delete 時序、驗證案例與未實作 producer 的移植計畫。
 - [docs/cv75-porting-guide.html](docs/cv75-porting-guide.html)：CV75 REST endpoints、
@@ -99,6 +100,8 @@ RTC join/subscribe。正式產品仍應使用可信任 HTTPS。
 - `n1-655/web/` 不連結 RTSA native library；它只透過 Agora Web SDK 訂閱固定 video RTC。
 - `rtsa/` 不依賴 TEN Framework source tree；只呼叫 N1 本地 token/agent HTTP API。
 - App Certificate、RTC/RTM token、訪客照片與 RTM payload 不寫入 repository 或 JSONL。
+- CV75 fixed-video 與 per-visitor audio 使用不同的短效 RTC token；ConvoAI REST
+  使用獨立 access token。App Certificate 只留在可信任 token issuer。
 - Visitor REST、CV75 模擬登記/品質抓拍、每訪客 conversation、兩張 JPEG、artifact
   ingestion 與真刪除已實作並有整鏈測試；CV75 實體 BSP/HTTPS adapter、ConvoAI
   production client 及 N1 Ambarella booth-camera tracking/render producer 仍待移植。

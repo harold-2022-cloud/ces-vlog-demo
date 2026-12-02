@@ -12,6 +12,10 @@ It simulates:
 - one isolated ConvoAI RTC audio session per visitor;
 - conversation IDs, Agent ID, bot UID, channel, start/stop and speaker-reset
   logs.
+- short-lived RTC tokens obtained by the RTSA video/audio runners from the N1
+  token service, plus a server-side ConvoAI access token added to `/start` and
+  `/stop` requests. Tokens are never returned by the simulator REST API or
+  written to logs.
 
 The annotated H.264 and PCM file loop remain in `../../rtsa/`; this service is
 only the CV75 control plane.
@@ -28,3 +32,8 @@ python3 server.py \
 ```
 
 Do not use the example token in production.
+
+When `CONVOAI_BASE_URL` is configured, also set `CONVOAI_ACCESS_TOKEN`.
+Production CV75 must obtain a separate RTC token for the fixed video channel
+and for every per-visitor audio channel; never put the Agora App Certificate on
+the device.

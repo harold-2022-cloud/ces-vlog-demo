@@ -3,16 +3,16 @@
 <title>CES Vlog Demo · Architecture</title>
 <style>body{margin:0;background:#07121f;color:#eef7ff;font:15px/1.65 system-ui,sans-serif}.p{max-width:1050px;margin:auto;padding:38px 22px}header,section{background:#101f31;border:1px solid #2b4661;border-radius:16px;padding:25px;margin-bottom:18px}h1{font-size:36px;margin:4px 0 10px}h2{margin:0 0 12px}.e{color:#35d39a;font-weight:800;font-size:12px;letter-spacing:.1em}p,li{color:#9eb2c6}.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.n{padding:16px;border:1px solid #315472;border-radius:12px;background:#091725}.n b{display:block;color:#eef7ff;margin-bottom:6px}a{color:#75c5ff}code{color:#a8dcff}.note{border-left:3px solid #35d39a;background:#091826;padding:13px;color:#9eb2c6}@media(max-width:760px){.flow{grid-template-columns:1fr}}</style>
 </head><body><main class="p">
-<header><div class="e">CES VLOG DEMO</div><h1>簡化架構總覽</h1><p>詳細 API、Vlog 與 AI audio 時序圖請直接看 <a href="integration-guide.html">完整整合手冊</a>。</p></header>
+<header><div class="e">CES VLOG DEMO</div><h1>簡化架構總覽</h1><p>實體展位總覽圖請看 <a href="service-architecture.html">服務架構</a>；RESTful 嚴格呼叫順序、完整訪客時序、CV75 RTC/ConvoAI token 與 source code 接點請看 <a href="integration-guide.html">完整整合手冊</a>。</p></header>
 <section><h2>元件責任</h2><div class="flow">
-<div class="n"><b>Laptop Web</b>只開 N1 URL；固定訂閱 CV75 RTC video、直接呼叫 CV75 conversation REST、Vlog 看/刪；不加入對話音訊 Channel。</div>
+<div class="n"><b>Laptop Web</b>只開 N1 URL；固定訂閱 CV75 RTC video、經 N1 gateway 轉送 CV75 conversation REST、Vlog 看/刪；不加入對話音訊 Channel。</div>
 <div class="n"><b>N1-655</b>同站 Web/API/storage；透過待提供的 Ambarella SDK API 取得約兩公尺高的獨立有線展位攝像頭畫面，保存 Visitor、錄影、找片段並產出 final.mp4。</div>
 <div class="n"><b>CV75</b>camera、TPU face、標籤、H.264、clean JPEG、mic/speaker；為每位訪客 start/stop ConvoAI 並記錄。</div>
 <div class="n"><b>Agora/ConvoAI</b>固定 video RTC；每次訪客對話使用獨立 audio channel 與 Agent。</div>
 </div></section>
 <section><h2>兩條互不耦合的展示流程</h2>
 <div class="flow"><div class="n"><b>Vlog</b>登記 → 頭像/全身抓拍 → 找出展位內所有出現片段 → final Vlog → 觀看/刪除。</div>
-<div class="n"><b>AI audio</b>Web 直接呼叫 CV75 → CV75 建立獨立 ConvoAI/RTC audio session → 結束時 stop、清 queue、reset speaker。Video 永遠持續。</div></div>
+<div class="n"><b>AI audio</b>Web 經安全 gateway 轉送 CV75 → CV75 取得 fresh audio RTC token、使用 ConvoAI token 建立獨立 session → 結束時 stop、清 queue、reset speaker。Video 永遠持續。</div></div>
 <div class="note"><strong>實作方式：</strong>Web 以 HTTPS 直接要求 CV75 建立／結束 conversation；CV75 使用獨立 RTC audio channel 連接 ConvoAI。每位訪客使用新的 conversation ID，結束後完整釋放，固定 H.264 video channel 始終不中斷。</div></section>
 <section><h2>方向與介面</h2><ul>
 <li><strong>Web → N1 HTTPS：</strong>訪客登記、要求抓拍、Vlog 查詢、觀看、刪除。</li>
@@ -23,6 +23,7 @@
 <li><strong>Web → CV75 HTTPS：</strong><code>POST /device/v1/conversations</code> 開始；<code>DELETE /device/v1/conversations/{id}</code> 結束。</li>
 <li><strong>CV75 → ConvoAI API：</strong>每位訪客各自呼叫 <code>/start</code>、<code>/stop</code> 並記錄 Agent ID 與結果。</li>
 <li><strong>CV75 ↔ ConvoAI RTC：</strong>獨立 audio channel；CV75 mic 上行、AI PCM 下行至 CV75 speaker。</li>
+<li><strong>Credential：</strong>CV75 fixed-video 與每訪客 audio channel 使用不同短效 RTC token；ConvoAI REST 使用獨立 access token；App Certificate 只留在 token issuer。</li>
 </ul></section>
 <section><h2>程式位置</h2><ul>
 <li><a href="../n1-655/web/assets/app.js">N1 Web app.js</a></li>

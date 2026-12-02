@@ -72,6 +72,7 @@ class Cv75Simulator:
         full_body_jpeg: Optional[Path] = None,
         convoai_base_url: str = "",
         convoai_graph_name: str = "",
+        convoai_access_token: str = "",
         audio_runner: Optional[Path] = None,
     ) -> None:
         self.bearer_token = bearer_token
@@ -81,6 +82,7 @@ class Cv75Simulator:
         self.full_body_jpeg = full_body_jpeg
         self.convoai_base_url = convoai_base_url.rstrip("/")
         self.convoai_graph_name = convoai_graph_name
+        self.convoai_access_token = convoai_access_token
         self.audio_runner = audio_runner
         self._lock = threading.RLock()
         self._log_lock = threading.Lock()
@@ -113,6 +115,12 @@ class Cv75Simulator:
                     "video_channel": "ces-vlog-live",
                     "annotated_h264": True,
                     "publisher": "external-rtsa-process",
+                },
+                "credentials": {
+                    "rtc_token_source": "n1-token-service-via-rtsa-runner",
+                    "convoai_access_token_configured": bool(
+                        self.convoai_access_token
+                    ),
                 },
             }
 
@@ -327,6 +335,7 @@ class Cv75Simulator:
                         "graph_name": self.convoai_graph_name,
                         "timeout": 3600,
                     },
+                    convoai=True,
                 )
             except RuntimeError as error:
                 raise ApiError(
@@ -366,6 +375,7 @@ class Cv75Simulator:
                         self._post_json(
                             f"{self.convoai_base_url}/stop",
                             {"channel_name": channel_name},
+                            convoai=True,
                         )
                     except Exception:
                         pass
@@ -429,6 +439,7 @@ class Cv75Simulator:
                 self._post_json(
                     f"{self.convoai_base_url}/stop",
                     {"channel_name": record["rtc_channel"]},
+                    convoai=True,
                 )
             except Exception as error:
                 self.log(
@@ -467,11 +478,19 @@ class Cv75Simulator:
             return dict(record)
 
     def _post_json(
-        self, url: str, payload: Dict[str, Any], device_key: bool = False
+        self,
+        url: str,
+        payload: Dict[str, Any],
+        device_key: bool = False,
+        convoai: bool = False,
     ) -> Dict[str, Any]:
         headers = {"Content-Type": "application/json"}
         if device_key:
             headers["X-Device-Key"] = self.device_key
+        if convoai:
+            if not self.convoai_access_token:
+                raise RuntimeError("ConvoAI access token is not configured")
+            headers["Authorization"] = f"Bearer {self.convoai_access_token}"
         raw = self._request(url, json_bytes(payload), headers)
         return json.loads(raw.decode("utf-8")) if raw else {}
 
@@ -633,6 +652,10 @@ def parse_args() -> argparse.Namespace:
         "--convoai-graph-name", default=os.getenv("CONVOAI_GRAPH_NAME", "")
     )
     parser.add_argument(
+        "--convoai-access-token",
+        default=os.getenv("CONVOAI_ACCESS_TOKEN", ""),
+    )
+    parser.add_argument(
         "--audio-runner", default=os.getenv("CV75_SIM_AUDIO_RUNNER", "")
     )
     parser.add_argument(
@@ -654,6 +677,7 @@ def main() -> None:
         full_body_jpeg=Path(args.full_body_jpeg) if args.full_body_jpeg else None,
         convoai_base_url=args.convoai_base_url,
         convoai_graph_name=args.convoai_graph_name,
+        convoai_access_token=args.convoai_access_token,
         audio_runner=Path(args.audio_runner) if args.audio_runner else None,
     )
     server = ThreadingHTTPServer((args.host, args.port), build_handler(service))

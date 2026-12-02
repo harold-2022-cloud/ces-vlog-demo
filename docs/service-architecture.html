@@ -14,23 +14,42 @@
 <p>本文件把主方案責任、N1 備案、REST 契約與實作狀態同步在一起。主方案的所有訪客互動能力都屬於 CV75；N1 不接手 CV75 的登記、抓拍、品質判定、重拍或 ConvoAI 邏輯。</p>
 </header>
 
+<section id="scenario">
+<div class="eye">0 · DEMO SCENARIO AT A GLANCE</div><h2>總覽場景圖</h2>
+<div class="diagram"><svg viewBox="0 0 1180 560" role="img" aria-label="CES Vlog overall demo scenario">
+<defs><marker id="overviewArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs><style>.overviewMsg{stroke-width:2;marker-end:url(#overviewArrow)}.overviewTitle{fill:#edf7ff;font-size:15px;font-weight:800}.overviewCopy{fill:#9eb4c9;font-size:11px}</style>
+<rect class="actor" x="20" y="215" width="150" height="90" rx="12"/><text class="overviewTitle" x="95" y="247" text-anchor="middle">訪客</text><text class="overviewCopy" x="95" y="270" text-anchor="middle">登記／抓拍／對話</text><text class="overviewCopy" x="95" y="288" text-anchor="middle">觀看或刪除 Vlog</text>
+<rect class="actor" x="220" y="50" width="210" height="100" rx="12"/><text class="overviewTitle" x="325" y="82" text-anchor="middle">Laptop Web</text><text class="overviewCopy" x="325" y="105" text-anchor="middle">只打開 N1 URL</text><text class="overviewCopy" x="325" y="123" text-anchor="middle">RTC 只收 CV75 video</text>
+<rect class="actor n1" x="500" y="50" width="240" height="120" rx="12"/><text class="overviewTitle" x="620" y="82" text-anchor="middle">N1-655</text><text class="overviewCopy" x="620" y="105" text-anchor="middle">Web/gateway + Visitor/Vlog REST</text><text class="overviewCopy" x="620" y="123" text-anchor="middle">SQLite/JPEG + tracking/clips/final</text><text class="overviewCopy" x="620" y="141" text-anchor="middle">RTC token issuer；不搬運對話音訊</text>
+<rect class="actor n1" x="500" y="390" width="240" height="90" rx="12"/><text class="overviewTitle" x="620" y="422" text-anchor="middle">獨立 Booth Camera</text><text class="overviewCopy" x="620" y="445" text-anchor="middle">2m 高俯拍展位 → Ambarella SDK</text><text class="overviewCopy" x="620" y="463" text-anchor="middle">這才是 N1 Vlog video source</text>
+<rect class="actor cv" x="810" y="200" width="230" height="135" rx="12"/><text class="overviewTitle" x="925" y="232" text-anchor="middle">CV75</text><text class="overviewCopy" x="925" y="255" text-anchor="middle">TPU label + clean capture/quality</text><text class="overviewCopy" x="925" y="273" text-anchor="middle">固定 H.264 RTC</text><text class="overviewCopy" x="925" y="291" text-anchor="middle">mic/speaker + per-visitor ConvoAI</text><text class="overviewCopy" x="925" y="309" text-anchor="middle">持有 RTC + ConvoAI tokens</text>
+<rect class="actor cloud" x="1010" y="35" width="150" height="90" rx="12"/><text class="overviewTitle" x="1085" y="67" text-anchor="middle">Agora RTC</text><text class="overviewCopy" x="1085" y="90" text-anchor="middle">video channel</text><text class="overviewCopy" x="1085" y="108" text-anchor="middle">visitor audio channel</text>
+<rect class="actor cloud" x="1010" y="430" width="150" height="90" rx="12"/><text class="overviewTitle" x="1085" y="462" text-anchor="middle">ConvoAI</text><text class="overviewCopy" x="1085" y="485" text-anchor="middle">token-authorized</text><text class="overviewCopy" x="1085" y="503" text-anchor="middle">/start + /stop + Agent</text>
+<line class="overviewMsg blue" x1="170" y1="230" x2="220" y2="130"/><text class="label" x="170" y="170">表單／Vlog UI</text><line class="overviewMsg amber" x1="170" y1="270" x2="810" y2="270"/><text class="label" x="470" y="260" text-anchor="middle">站在 CV75 前抓拍、看標籤、與 AI 對話</text>
+<line class="overviewMsg blue" x1="430" y1="90" x2="500" y2="90"/><text class="label" x="465" y="80" text-anchor="middle">HTTPS</text><line class="overviewMsg ret green" x1="500" y1="145" x2="430" y2="130"/><text class="label" x="465" y="160" text-anchor="middle">Vlog</text>
+<line class="overviewMsg green" x1="620" y1="390" x2="620" y2="170"/><text class="label" x="635" y="295">Booth frames</text><line class="overviewMsg green" x1="740" y1="125" x2="810" y2="230"/><text class="label" x="750" y="188">visitor/capture REST</text><line class="overviewMsg ret green" x1="810" y1="315" x2="740" y2="150"/><text class="label" x="750" y="250">accepted JPEG</text>
+<line class="overviewMsg violet" x1="925" y1="200" x2="1040" y2="125"/><text class="label" x="955" y="150">RTSA</text><line class="overviewMsg ret violet" x1="1010" y1="80" x2="430" y2="80"/><text class="label" x="760" y="70" text-anchor="middle">annotated H.264 → Browser</text><line class="overviewMsg green" x1="990" y1="335" x2="1040" y2="430"/><text class="label" x="992" y="392">authorized /start /stop</text>
+</svg></div>
+<div class="note"><strong>閱讀原則：</strong>綠色是 N1 Vlog/metadata，紫色是 Agora RTC 媒體，藍色是 Web HTTPS 控制。完整 REST 呼叫順序、credential 時序與 source code 接點請看 <a href="integration-guide.html">程序集成手冊</a>。</div>
+</section>
+
 <section id="ownership">
 <div class="eye">1 · PRIMARY OWNERSHIP</div><h2>主方案責任</h2>
 <div class="grid">
 <article class="card cv"><h3>CV75：完整訪客互動鏈路</h3><ol><li>接收並完成設備端訪客登記。</li><li>執行頭像／全身抓拍。</li><li>判斷照片 accepted/rejected。</li><li>照片不合格時執行重拍。</li><li>使用既有能力做人臉辨識與姓名 overlay。</li><li>持續發布帶標籤 H.264 到 Agora RTC。</li><li>每位訪客建立獨立 ConvoAI Agent/audio channel。</li><li>使用 CV75 mic/speaker 對話，並負責 start/stop/cleanup/log。</li></ol></article>
 <article class="card n1"><h3>N1-655：完整 Vlog 鏈路</h3><ol><li>提供 Laptop Web 與保存訪客表單/consent。</li><li>保存 CV75 回傳的 accepted portrait/full-body。</li><li>把 accepted 抓拍作為 N1 訪客識別 reference。</li><li>透過 Ambarella SDK 取得獨立 Booth camera 畫面。</li><li>在 Booth camera 畫面識別、追蹤該訪客。</li><li>產生 tracking、clips、timeline、final.mp4。</li><li>提供 Vlog 查詢、觀看與全量刪除。</li></ol></article>
 </div>
-<div class="note"><strong>Laptop Web：</strong>頁面由 N1 提供；固定訂閱 CV75 H.264 video；顯示 CV75 抓拍結果與重拍提示；直接要求 CV75 開始/結束對話；不加入 ConvoAI audio channel。</div>
+<div class="note"><strong>Laptop Web：</strong>頁面由 N1 提供；固定訂閱 CV75 H.264 video；顯示 CV75 抓拍結果與重拍提示；經 N1 HTTPS gateway 要求 CV75 開始/結束對話。Gateway 只注入 Bearer/轉送，不保存 Agent state；Web 不加入 ConvoAI audio channel。</div>
 </section>
 
 <section id="primary-flow">
 <div class="eye">2 · PRIMARY END-TO-END FLOW</div><h2>主方案操作流程</h2>
 <table><thead><tr><th>#</th><th>責任擁有者</th><th>動作</th><th>結果</th></tr></thead><tbody>
-<tr><td>0</td><td><strong>CV75</strong></td><td>開機後持續做人臉姓名 overlay、H.264 encode 與 RTC publish。</td><td>Web 固定訂閱 <code>ces-vlog-live</code>，整場不重連。</td></tr>
+<tr><td>0</td><td><strong>CV75</strong></td><td>向可信任 token issuer 取得 <code>ces-vlog-live</code> 短效 RTC token；開機後持續做人臉姓名 overlay、H.264 encode、RTC publish，並在到期前 renew。</td><td>Web 固定訂閱 <code>ces-vlog-live</code>，整場不重連；App Certificate 不放在 CV75。</td></tr>
 <tr><td>1</td><td><strong>Web/N1 保存；CV75 登記</strong></td><td>Web 表單先保存到 N1；N1 把同一組 registration/visitor ID 與姓名送給 CV75；CV75 完成設備端登記。</td><td>CV75 後續抓拍、標籤與對話都使用同一 visitor ID。</td></tr>
 <tr><td>2</td><td><strong>CV75</strong></td><td>收到 capture command 後抓 portrait/full-body，做品質判定；rejected 時回原因並在重拍命令到達後重新抓拍。</td><td>accepted 才把 JPEG/metadata 回 N1；Web 顯示有效或重拍。</td></tr>
 <tr><td>3</td><td><strong>N1-655</strong></td><td>保存 CV75 accepted 抓拍，建立 visitor reference；使用獨立 Booth camera 畫面識別和追蹤訪客。</td><td>tracking ranges、candidate clips 綁定 visitor ID。</td></tr>
-<tr><td>4</td><td><strong>CV75</strong></td><td>Web 按開始對話；CV75 建 conv ID、獨立 audio channel，呼叫 ConvoAI <code>/start</code>，mic/speaker 加入 RTC。</td><td>每位訪客有全新 Agent context；CV75 保存 Agent ID/bot UID/channel。</td></tr>
+<tr><td>4</td><td><strong>CV75</strong></td><td>Web 按開始對話；CV75 建 conv ID/audio channel，取得該 channel 的新 RTC token，以 ConvoAI access token 呼叫 <code>/start</code>，再讓 mic/speaker 加入 RTC。</td><td>RTC token、ConvoAI token、Agent start、audio join 全部成功才回 active；CV75 保存 Agent ID/bot UID/channel。</td></tr>
 <tr><td>5</td><td><strong>CV75</strong></td><td>Web 按結束；CV75 mute、清 PCM/speaker queues、reset speaker、呼叫 <code>/stop</code>、leave/destroy audio RTC。</td><td>conversation=ended，下一位不受上一位影響。</td></tr>
 <tr><td>6</td><td><strong>N1-655</strong></td><td>訪客按離開、10 分鐘超時、或下一位完成登記，任一先發生就建立唯一 finalize job。</td><td>產生 clips、timeline.json 與 final.mp4。</td></tr>
 <tr><td>7</td><td><strong>Web/N1</strong></td><td>Web 播放 final.mp4，或刪除 visitor。</td><td>觀看完成，或清除表單、照片、embedding、tracking、clips 與 Vlog。</td></tr>
@@ -72,6 +91,7 @@
 <text class="phase" x="30" y="585">CV75 STOP/CLEANUP</text><line class="msg blue mc" x1="120" y1="620" x2="355" y2="620"/><text class="label" x="237" y="610" text-anchor="middle">DELETE CV75 /conversations/{conv}</text><line class="msg amber mc" x1="355" y1="665" x2="590" y2="665"/><text class="label" x="472" y="655" text-anchor="middle">CV75 mute + clear queues + reset speaker</text><line class="msg green mc" x1="355" y1="710" x2="1060" y2="710"/><text class="label" x="707" y="700" text-anchor="middle">CV75 /stop + leave/destroy + log ended</text><line class="msg ret blue mc" x1="355" y1="755" x2="120" y2="755"/><text class="label" x="237" y="745" text-anchor="middle">200 ended</text>
 </svg></div>
 <div class="note"><strong>責任界線：</strong>conversation ID、Agent start/stop、audio channel、mic/speaker、speaker reset 與日誌全部在 CV75。Web 只發 start/stop request；N1 不參與 ConvoAI lifecycle。</div>
+<div class="note warn"><strong>Credential 前置：</strong>CV75 固定 video 與每次 conversation audio 使用不同 channel-scope RTC token；ConvoAI <code>/start</code>/<code>/stop</code> 另用 ConvoAI access token。所有 token 只在 CV75/runtime memory，不能回 Web、存 N1 Vlog DB 或寫 log。</div>
 </section>
 
 <section id="seq-n1-vlog">
@@ -101,12 +121,14 @@
 <section id="api">
 <div class="eye">8 · PRIMARY API OWNERSHIP</div><h2>主方案 API 誰提供</h2>
 <table><thead><tr><th>提供者</th><th>API</th><th>責任</th></tr></thead><tbody>
+<tr><td><strong>N1 Token service</strong></td><td><code>POST /api/token/generate</code></td><td>簽發 Web subscriber、CV75 fixed-video publisher 與每次 CV75 audio channel 的短效 RTC token；保護 App Certificate。</td></tr>
 <tr><td><strong>N1</strong></td><td><code>POST /api/registrations</code></td><td>保存 Web 表單與 consent；產生共同 ID。</td></tr>
 <tr><td><strong>CV75</strong></td><td><code>POST /device/v1/visitors</code></td><td>CV75 設備端訪客登記。</td></tr>
 <tr><td><strong>CV75</strong></td><td><code>POST /device/v1/visitors/{vis}/captures</code></td><td>CV75 抓拍、品質判定與重拍。</td></tr>
 <tr><td><strong>N1</strong></td><td><code>POST /api/capture-results</code></td><td>保存 CV75 rejected JSON 或 accepted multipart JPEG。</td></tr>
 <tr><td><strong>CV75</strong></td><td><code>POST /device/v1/conversations</code></td><td>CV75 建立該訪客 Agent/audio channel。</td></tr>
 <tr><td><strong>CV75</strong></td><td><code>DELETE /device/v1/conversations/{conv}</code></td><td>CV75 完整停止與清理對話。</td></tr>
+<tr><td><strong>ConvoAI</strong></td><td><code>POST /start</code>、<code>POST /stop</code></td><td>CV75 以 server-side ConvoAI access token 授權；建立／停止該 visitor Agent。</td></tr>
 <tr><td><strong>N1</strong></td><td><code>GET /api/visitors/{vis}/vlog</code></td><td>查詢 Vlog 狀態與成片。</td></tr>
 <tr><td><strong>N1</strong></td><td><code>DELETE /api/visitors/{vis}</code></td><td>刪除所有 Visitor/Vlog 資料。</td></tr>
 </tbody></table>

@@ -9,6 +9,7 @@ export CV75_CONTROL_TOKEN="${CV75_CONTROL_TOKEN:-demo-control-token}"
 export CV75_BEARER_TOKEN="$CV75_CONTROL_TOKEN"
 export N1_PUBLIC_BASE_URL="${N1_PUBLIC_BASE_URL:-http://127.0.0.1:8082}"
 export CONVOAI_BASE_URL="${CONVOAI_BASE_URL:-http://127.0.0.1:8081}"
+export CONVOAI_ACCESS_TOKEN="${CONVOAI_ACCESS_TOKEN:-demo-convoai-token}"
 
 "$N1_DIR/vlog-service/scripts/start.sh"
 "$N1_DIR/cv75-simulator/scripts/start.sh"

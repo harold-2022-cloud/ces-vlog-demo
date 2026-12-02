@@ -7,7 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import sys
@@ -34,6 +34,35 @@ JPEG_BODY = b"\xff\xd8simulated-full-body\xff\xd9"
 JPEG_PORTRAIT = b"\xff\xd8simulated-portrait\xff\xd9"
 
 
+class ConvoAiStubHandler(BaseHTTPRequestHandler):
+    requests = []
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(length) or b"{}")
+        self.__class__.requests.append(
+            {
+                "path": self.path,
+                "authorization": self.headers.get("Authorization", ""),
+                "body": body,
+            }
+        )
+        payload = (
+            {"agent_id": "agent-from-convoai-stub"}
+            if self.path == "/start"
+            else {"state": "stopped"}
+        )
+        encoded = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def log_message(self, _format, *args):
+        return
+
+
 class ArchitectureFlowTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="ces-vlog-flow-")
@@ -49,6 +78,16 @@ class ArchitectureFlowTest(unittest.TestCase):
         self.audio_runner.chmod(0o700)
 
         self.control_token = "unit-test-control-token"
+        self.convoai_token = "unit-test-convoai-token"
+        ConvoAiStubHandler.requests = []
+        self.convoai_server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), ConvoAiStubHandler
+        )
+        self.convoai_thread = threading.Thread(
+            target=self.convoai_server.serve_forever, daemon=True
+        )
+        self.convoai_thread.start()
+        self.convoai_host, self.convoai_port = self.convoai_server.server_address
         self.n1_service = VisitorService(
             root / "data",
             SERVICE_DIR / "schema.sql",
@@ -74,6 +113,10 @@ class ArchitectureFlowTest(unittest.TestCase):
             log_path=root / "cv75-simulator.jsonl",
             portrait_jpeg=self.portrait_fixture,
             full_body_jpeg=self.body_fixture,
+            convoai_base_url=(
+                f"http://{self.convoai_host}:{self.convoai_port}"
+            ),
+            convoai_access_token=self.convoai_token,
             audio_runner=self.audio_runner,
         )
         self.cv75_server = ThreadingHTTPServer(
@@ -92,6 +135,9 @@ class ArchitectureFlowTest(unittest.TestCase):
         self.cv75_server.shutdown()
         self.cv75_server.server_close()
         self.cv75_thread.join(timeout=2)
+        self.convoai_server.shutdown()
+        self.convoai_server.server_close()
+        self.convoai_thread.join(timeout=2)
         self.n1_server.shutdown()
         self.n1_server.server_close()
         self.n1_thread.join(timeout=2)
@@ -234,6 +280,17 @@ class ArchitectureFlowTest(unittest.TestCase):
         self.assertTrue(ended["speaker_reset"])
         self.assertTrue(ended["audio_queues_cleared"])
         self.assertEqual(self.cv75_service.health()["active_audio_processes"], 0)
+        self.assertEqual(
+            [request["path"] for request in ConvoAiStubHandler.requests],
+            ["/start", "/stop"],
+        )
+        self.assertTrue(
+            all(
+                request["authorization"]
+                == f"Bearer {self.convoai_token}"
+                for request in ConvoAiStubHandler.requests
+            )
+        )
 
         status, finalization = self.n1_request(
             "POST",
@@ -267,6 +324,7 @@ class ArchitectureFlowTest(unittest.TestCase):
         self.assertIn(conversation["agent_id"], log)
         self.assertNotIn("Demo Visitor", log)
         self.assertNotIn("visitor@example.test", log)
+        self.assertNotIn(self.convoai_token, log)
 
 
 if __name__ == "__main__":

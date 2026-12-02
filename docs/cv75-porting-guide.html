@@ -7,7 +7,7 @@
 <header><div class="e">CV75 PORTING CONTRACT</div><h1>CV75 詳細移植邊界</h1><p>CV75 的核心是人臉辨識/標籤、持續 H.264 RTC，以及為每位訪客建立、記錄並結束獨立 ConvoAI 對話。Web、Visitor API、SQLite 與 Vlog 都在 N1-655；CV75 的麥克風、喇叭與 Agent lifecycle 不經 N1。</p></header>
 
 <section><div class="e">1 · DEVICE API</div><h2>CV75 business REST 的三類責任</h2>
-<p>CV75 處理「登記暫時訪客資料」、「要求抓拍」及「該訪客的 conversation start/stop」。訪客登記與抓拍已確認拆成兩個 API；conversation lifecycle 由 Web 直接呼叫 CV75。</p>
+<p>CV75 處理「登記暫時訪客資料」、「要求抓拍」及「該訪客的 conversation start/stop」。訪客登記與抓拍已確認拆成兩個 API；conversation lifecycle 由 Web 經 N1 安全 gateway 轉送 CV75。Gateway 只注入控制 Bearer，不保存 conversation state。</p>
 <pre>POST /device/v1/visitors
 Authorization: Bearer &lt;device-control-token&gt;
 
@@ -41,6 +41,7 @@ DELETE /device/v1/conversations/{conversation_id}</pre>
 </section>
 
 <section><div class="e">2 · FACE + VIDEO</div><h2>標籤必須在 CV75 encode 前完成</h2>
+<div class="note warn"><strong>RTC credential：</strong>CV75 啟動固定視訊前，必須向可信任 token issuer 取得 App ID、<code>ces-vlog-live</code>、publisher UID 4001 對應的短效 RTC token。App Certificate 只放 token issuer；CV75 在 token expiry callback 中只排 renewal 工作，不可在 SDK callback thread 同步呼叫 HTTPS。</div>
 <div class="note"><strong>能力前提已確認：</strong>CV75 預計已有即時人臉辨識與姓名 overlay 實作。本專案的移植工作是把訪客 ID/name 接入既有模組，並把已疊標籤的 H.264 接到 RTSA；不在 N1 建立特徵再回傳 CV75。</div>
 <div class="note"><strong>不新增清除 API：</strong>Web 結束參訪時不要求 CV75 清除 face label/template；其保存、覆蓋或淘汰由 CV75 既有辨識模組管理。</div>
 <div class="flow"><div><b>Camera clean frame</b>同一 sensor source</div><div class="arrow">→</div><div><b>TPU face</b>detect / recognize</div><div class="arrow">→</div><div><b>OSD</b>box + display name</div><div class="arrow">→</div><div><b>H.264 + RTSA</b>RTC always publish</div></div>
@@ -70,21 +71,23 @@ on_h264_access_unit(annex_b_au, pts_ms, is_keyframe) {
 </ul>
 </section>
 
-<section><div class="e">3 · CONVERSATION + RTC AUDIO</div><h2>Web 直接要求 CV75 建立或結束一個乾淨對話</h2>
+<section><div class="e">3 · CONVERSATION + RTC AUDIO</div><h2>Web 經 gateway 要求 CV75 建立或結束一個乾淨對話</h2>
 <div class="grid">
-<article class="card"><h3>Start conversation</h3><p>CV75 驗證 HTTPS request，建立 <code>conv_*</code>、唯一 audio channel 與 start request ID，呼叫 ConvoAI <code>POST /start</code>，保存 Agent ID/bot UID，建立 RTSA audio connection，成功後才回 active。</p></article>
+<article class="card"><h3>Start conversation</h3><p>CV75 驗證 HTTPS request，建立 <code>conv_*</code>、唯一 audio channel/UID；取得該 channel 的新 RTC token，以 ConvoAI access token 呼叫 <code>POST /start</code>，保存 Agent ID/bot UID，建立 RTSA audio connection。全部成功才回 active。</p></article>
 <article class="card"><h3>End conversation</h3><p>CV75 先關閉 mic/remote PCM gate、mute、清 sender/speaker queue、reset speaker，再呼叫 ConvoAI <code>POST /stop</code>，leave/destroy audio connection，最後記錄 ended 或 ended_with_error。</p></article>
 </div>
 <pre>video connection: ces-vlog-live                  // 開機後持續，不重連
 audio connection: ces-vlog-conv-{conversation}  // 每次 Start 新建，Stop 後銷毀
 
 conversation state:
-CREATING → STARTING_AGENT → JOINING_RTC → ACTIVE
+CREATING → FETCHING_AUDIO_RTC_TOKEN → STARTING_AGENT_WITH_CONVOAI_TOKEN
+         → JOINING_RTC → ACTIVE
 ACTIVE → STOPPING_AUDIO → STOPPING_AGENT → LEAVING_RTC → ENDED</pre>
 <div class="note"><strong>已確認：</strong>固定 H.264 video channel 與訪客 conversation audio channel 分開；每位訪客使用全新的 <code>ces-vlog-conv-{conversation_id}</code>。</div>
 <div class="note"><strong>Web 不在 audio channel。</strong>Browser 只固定拉取 CV75 H.264，不訂閱 ConvoAI audio。CV75 是 conversation channel 中唯一的現場音訊端點。</div>
 <p>若同一時間只允許一位訪客，<code>CREATING..ACTIVE..STOPPING</code> 期間新的 Start 回 409。Stop 必須 idempotent；重送同一 conversation 的 DELETE 只回原有 ended 結果。</p>
 <div class="note"><strong>不影響視頻。</strong>固定 H.264 video connection 永遠持續。每次對話使用新 Agent、新 audio channel、新 queue state；上一位訪客的音訊、Agent context 與 speaker buffer 不得帶到下一位。</div>
+<div class="note warn"><strong>兩種 token 不可混用：</strong>固定 video RTC token 綁 <code>ces-vlog-live/UID 4001</code>；每次 conversation 另簽 private audio channel/CV75 audio UID token。ConvoAI access token 只用於 HTTP Authorization。任何 token 都不能進 response、log、N1 Vlog DB 或 RTM。</div>
 <pre>on_microphone_pcm(pcm_s16le_20ms) {
   PcmFrame processed = aec_ns_agc.process(pcm_s16le_20ms);
   if (conversation_state == ACTIVE) conversation_audio_queue.try_push(processed);
@@ -113,9 +116,9 @@ stop_conversation(conversation_id) {
 <section><div class="e">4 · OUTBOUND CLIENTS</div><h2>CV75 呼叫 N1 與 ConvoAI，但音訊不經 HTTP</h2>
 <table><thead><tr><th>目標 API</th><th>用途</th></tr></thead><tbody>
 <tr><td><code>POST /api/capture-results</code></td><td>rejected JSON 或 accepted metadata + clean JPEG multipart。</td></tr>
-<tr><td><code>POST /api/token/generate</code></td><td>取得/更新短效 RTC token；App Certificate 不放 CV75。</td></tr>
-<tr><td><code>ConvoAI POST /start</code></td><td>以 conversation 專用 channel 建立全新 Agent，解析並保存 Agent ID/bot UID。</td></tr>
-<tr><td><code>ConvoAI POST /stop</code></td><td>結束該 conversation 的 Agent；失敗需重試並保存 cleanup 狀態。</td></tr>
+<tr><td><code>POST /api/token/generate</code></td><td>分別取得/更新 fixed-video 與 per-conversation-audio 短效 RTC token；App Certificate 不放 CV75。</td></tr>
+<tr><td><code>ConvoAI POST /start</code></td><td><code>Authorization: Bearer &lt;ConvoAI access token&gt;</code>；以 conversation 專用 channel 建立全新 Agent，解析並保存 Agent ID/bot UID。</td></tr>
+<tr><td><code>ConvoAI POST /stop</code></td><td>使用同一 server-side ConvoAI credential 結束該 Agent；失敗需保存 cleanup 狀態，但仍須 reset speaker/leave RTC。</td></tr>
 </tbody></table>
 <div class="note warn"><strong>N1 不搬運 CV75 音訊。</strong>CV75 mic/speaker 只接 RTSA RTC。RTM 不承載 capture、label、Visitor、conversation 或 audio-control message；若保留 RTM，只用於 SDK 能力驗證。</div>
 </section>
@@ -123,7 +126,7 @@ stop_conversation(conversation_id) {
 <section><div class="e">5 · C++ BOUNDARY</div><h2>共用層與 BSP 分工</h2>
 <table><thead><tr><th>共用 C++ 已處理</th><th>CV75 BSP 必須實作</th></tr></thead><tbody>
 <tr><td>bounded H.264/PCM queues、RTSA send</td><td>camera callback、完整 Annex-B AU、encoder bitrate/IDR</td></tr>
-<tr><td>Conversation state machine、單一 active visitor、ID/Agent/channel 保存</td><td>HTTPS REST adapter、ConvoAI start/stop client、structured log、crash recovery</td></tr>
+<tr><td>Conversation state machine、單一 active visitor、ID/Agent/channel 保存</td><td>HTTPS REST adapter、RTC token client、ConvoAI authorized start/stop client、structured log、crash recovery</td></tr>
 <tr><td>固定 video 與 per-visitor audio 分離、PCM gate、speaker reset ordering</td><td>audio RTSA connection、speaker playback/DMA、AEC reference、bot UID callback</td></tr>
 <tr><td>capture queue、N1 upload orchestration</td><td>TPU face、OSD、clean snapshot、JPEG encoder</td></tr>
 </tbody></table>
@@ -140,6 +143,7 @@ class Cv75Platform {
   reset_speaker(); // clear queue + stop playback/DMA
 };</pre>
 <pre>class ConvoAiSessionClient {
+  // fetch fresh private-channel RTC token; use ConvoAI token internally
   start(visitor, conversation_state, error_code);
   send_pcm16(frame);
   stop(conversation_state, error_code);
@@ -164,6 +168,7 @@ class ConversationLog {
 <li>上一位 Stop 完成後，下一位 Start 不可收到任何前一位 Agent/PCM/context。</li>
 <li>重複 Start request 不建立第二個 Agent；重複 Stop 不影響下一個 session。</li>
 <li>沒有 RTC data-stream control、N1 audio polling 或 RTM business payload。</li>
+<li>fixed video 與 visitor audio 使用不同 RTC token；token expiry renewal 可測試，且 log/HTTP response 不含 token。</li>
 </ol>
 <div class="note warn"><strong>移植狀態：</strong>共用 C++ 已移除 N1 audio polling，完成固定 video、每訪客 conversation state、PCM gate、抓拍品質 callback 與 speaker reset 的測試。尚未完成的是 CV75 HTTPS adapter、Ambarella BSP、production ConvoAI/RTSA audio client、credential writer 與 crash recovery。</div>
 </section>

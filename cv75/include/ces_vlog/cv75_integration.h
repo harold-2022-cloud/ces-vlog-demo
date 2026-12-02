@@ -135,9 +135,12 @@ class N1VlogClient {
 };
 
 // CV75 implementation boundary for per-visitor ConvoAI REST + audio RTC.
-// start() must create a fresh channel, call ConvoAI /start, join that channel,
-// and return conversation/Agent/bot identifiers. stop() must stop ConvoAI and
-// leave/destroy the audio RTC instance. Tokens must never be logged.
+// start() must obtain a short-lived RTC token for the fresh audio channel,
+// authorize ConvoAI /start with a device-side access token, join that channel,
+// and return conversation/Agent/bot identifiers. stop() must authorize
+// ConvoAI /stop and leave/destroy the audio RTC instance. Fixed-video and
+// per-conversation-audio RTC tokens are different. Credentials must never be
+// returned to Web, stored in the N1 Vlog database, or written to logs.
 class ConvoAiSessionClient {
  public:
   virtual ~ConvoAiSessionClient() = default;

@@ -53,8 +53,9 @@ export CV75_BEARER_TOKEN=<device-control-secret>
 export N1_PUBLIC_BASE_URL=https://n1.local
 ```
 
-ConvoAI 不在本服務啟動或停止。Web 透過 HTTPS gateway 直接呼叫 CV75 conversation
-REST；conversation ID、Agent ID、audio RTC、mic/speaker 與 reset 全部由 CV75 管理。
+ConvoAI 不在本服務啟動或停止。Web 透過 HTTPS gateway 轉送 CV75 conversation
+REST；gateway 只注入 control Bearer，不保存 state。conversation ID、Agent ID、
+audio RTC token、ConvoAI token、mic/speaker 與 reset 全部由 CV75 管理。
 
 CV75 REST/RTC/RTM contract 見 `../docs/cv75-porting-guide.html` 與
 `../../cv75/openapi.yaml`。

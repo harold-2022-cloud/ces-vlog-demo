@@ -42,6 +42,7 @@ nohup setsid env \
   CV75_SIM_FULL_BODY_JPEG="$FULL_BODY_JPEG" \
   CONVOAI_BASE_URL="${CONVOAI_BASE_URL:-}" \
   CONVOAI_GRAPH_NAME="${CONVOAI_GRAPH_NAME:-}" \
+  CONVOAI_ACCESS_TOKEN="${CONVOAI_ACCESS_TOKEN:-}" \
   CV75_SIM_AUDIO_RUNNER="${CV75_SIM_AUDIO_RUNNER:-$REPO_DIR/rtsa/scripts/run_conversation_audio.sh}" \
   CV75_SIM_LOG="$DATA_ROOT/logs/cv75-simulator.jsonl" \
   python3 "$SIM_DIR/server.py" >"$OUTPUT_LOG" 2>&1 </dev/null &
